@@ -85,6 +85,15 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r backend/requirements.txt
 ```
 
+The first run downloads ResNet18's ImageNet weights (~45 MB) into `~/.cache/torch/`,
+so it needs internet once. Every run after that is offline. The weights are not in the
+repo -- torchvision fetches them -- so on an air-gapped line, copy `~/.cache/torch/`
+across as well.
+
+Cloning the repo is enough to *run* inspection: `models/*.npz` carries the reference
+bank, the thresholds and the scoring settings, and nothing at runtime reads `data/`.
+The photos are only needed to retrain a part or to re-verify its accuracy.
+
 ## 1. Photograph the parts
 
 What matters, **in order of how much it actually affects results** — measured, not
