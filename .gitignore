@@ -15,3 +15,6 @@ data/**/*.bmp
 data/**/*.webp
 data/**/*.heic
 data/**/*.heif
+
+# scratch models from sensitivity tuning (train.py --part _tune)
+models/_*.npz
