@@ -29,6 +29,44 @@ def collect(folder: Path) -> list[Path]:
                   if p.suffix.lower() in VALID_EXT and not p.name.startswith("."))
 
 
+def _recalibrate(model, folder: Path, fx, roi, args):
+    """Reset the surface and outline bands from real good parts scored the way a
+    live part is scored -- against the whole bank, not a bank with a hole in it.
+
+    The hole check is left alone: it never used leave-one-out, so it carries no
+    such bias.
+    """
+    paths = collect(folder)
+    if len(paths) < MIN_TO_RUN:
+        print(f"Calibration: only {len(paths)} photos in {folder} -- skipped.")
+        return
+
+    surf, out = [], []
+    for path in paths:
+        img = load_image(path, roi)
+        r = model.inspect(img, fx)
+        surf.append(r["score"])
+        if r["outline_score"] is not None:
+            out.append(r["outline_score"])
+
+    def band(vals, name, cal):
+        v = np.array(vals)
+        lo = float(np.median(v))
+        hi = lo + args.sensitivity * max(float(v.max()) - lo, 1e-4)
+        cal["conf_lo"], cal["conf_hi"] = lo, hi
+        worst = 1.0 - (v.max() - lo) / (hi - lo)
+        print(f"  {name:8s} {v.min():.4f}-{v.max():.4f} over {len(v)} good parts "
+              f"-> conf_lo={lo:.4f} conf_hi={hi:.4f}  (worst good part scores "
+              f"{worst:.2f} confidence)")
+
+    print(f"\nRecalibrated on {len(paths)} held-out good photos from {folder}:")
+    band(surf, "surface", model.cal)
+    if out and model.contour_cal:
+        band(out, "outline", model.contour_cal)
+    print("  Those photos are now a calibration set, not an unbiased test set --")
+    print("  keep some good photos aside, or shoot more, to measure false alarms.")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--part", required=True, help="part id, e.g. seat-cover")
@@ -36,6 +74,12 @@ def main():
     ap.add_argument("--out", default="../models", help="where to write <part>.npz")
     ap.add_argument("--roi", default=None,
                     help="crop as fractions x,y,w,h of the frame, e.g. 0.15,0.1,0.7,0.8")
+    ap.add_argument("--calibrate-ok", default=None,
+                    help="folder of held-out GOOD photos to set the thresholds from. "
+                         "Strongly recommended: leave-one-out over a small master set "
+                         "is pessimistic (a master stripped of its own nearest "
+                         "neighbour scores far worse than any real query does), which "
+                         "leaves the bands too wide and under-flags real defects")
     ap.add_argument("--no-hole", action="store_true",
                     help="skip the punched-hole size check")
     ap.add_argument("--no-outline", action="store_true",
@@ -190,6 +234,9 @@ def main():
                         "normalize": args.normalize,
                         "trained": time.strftime("%Y-%m-%d %H:%M"),
                         "source": str(Path(args.images).resolve())})
+    if args.calibrate_ok:
+        _recalibrate(model, Path(args.calibrate_ok), fx, roi, args)
+
     out = Path(args.out) / f"{args.part}.npz"
     model.save(out)
     print(f"Saved {out}  (bank {model.bank.shape[0]} patches)")
