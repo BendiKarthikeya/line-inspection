@@ -23,7 +23,6 @@ data/test/ok|ng/        held-out photos for evaluation
 models/<part>.npz       the trained model
 index.html              dashboard (Live inspection tab)
 ```
-
 ---
 
 ## What models this actually uses
