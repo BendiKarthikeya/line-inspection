@@ -317,12 +317,16 @@
         </select>
       </div>
       <div class="grp">
-        <label>Part</label>
-        <select id="partSelect"><option>Seat Cover</option><option>Headrest</option><option>Bolster</option></select>
+        <label>Line</label>
+        <select id="lineSelect" onchange="onLineChange()">
+          <option>Line 1</option><option>Line 2</option><option>Line 3</option><option>Line 4</option>
+        </select>
       </div>
       <div class="grp">
-        <label>Line</label>
-        <select id="lineSelect"><option>Line 4</option><option>Line 1</option><option>Line 2</option><option>Line 3</option></select>
+        <!-- the part follows the line: each line runs one part, so picking it
+             separately could only ever disagree with the line -->
+        <label>Part</label>
+        <select id="partSelect"></select>
       </div>
       <div class="grp">
         <label>Date</label>
@@ -454,6 +458,7 @@
                 </div>
                 <div class="bigbar"><span id="verdictBar"></span></div>
                 <div class="why" id="verdictWhy"></div>
+                <div class="why" id="verdictSeverity" style="display:none"></div>
                 <div class="facts" id="verdictFacts"></div>
               </div>
             </div>
@@ -665,6 +670,47 @@ function onCheckpointChange(){
   render(document.getElementById('checkpointSelect').value);
 }
 
+/* -------- line -> part -> trained model --------
+   Each line runs one part, and each part has its own reference model in
+   ../models. Selecting the line is therefore the only choice an operator
+   makes: the part label and the model the photo is scored against both
+   follow from it, so they cannot drift apart. `model` is the .npz stem;
+   null means that line has no model trained yet. */
+const LINES = {
+  'Line 1': {part: 'Black Sponge', model: 'Black-sponge-good'},
+  'Line 2': {part: 'Airbag',       model: 'Airbag'},
+  'Line 3': {part: 'Seat Cover',   model: null},
+  'Line 4': {part: 'Headrest',     model: null},
+};
+
+function currentLine(){
+  return LINES[document.getElementById('lineSelect').value] || {part: '—', model: null};
+}
+
+function onLineChange(){
+  const line = currentLine();
+  document.getElementById('partSelect').innerHTML = `<option>${line.part}</option>`;
+  applyLineModel();
+}
+
+/* Point the inspection panel at this line's model. Only possible once the
+   parts list has come back from the API, so refreshParts() calls this too. */
+function applyLineModel(){
+  const sel = document.getElementById('inspPart');
+  const parts = window.__parts || [];
+  const line = currentLine();
+  if(line.model && parts.some(p => p.id === line.model)){
+    sel.value = line.model;
+  }else if(parts.length){
+    // Say so rather than leaving the previous line's model selected and letting
+    // the operator score this part against the wrong reference without noticing.
+    setApiStatus(false, `No model trained for ${line.part} — scoring against `
+                      + `${sel.value || 'nothing'}. Run: python train.py --part `
+                      + `<id> --images ../data/master/<id>`);
+  }
+  showModelInfo();
+}
+
 function showNav(el, view){
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   el.classList.add('active');
@@ -723,6 +769,7 @@ document.addEventListener('click', (e)=>{
   if(wrap && !wrap.contains(e.target)) document.getElementById('addProductPop').classList.remove('open');
 });
 
+onLineChange();
 render('cp1');
 
 /* =======================================================================
@@ -753,9 +800,10 @@ async function refreshParts(){
     }
     const prev = sel.value;
     sel.innerHTML = parts.map(p => `<option value="${p.id}">${p.id}</option>`).join('');
-    if(parts.some(p => p.id === prev)) sel.value = prev;
     window.__parts = parts;
-    showModelInfo();
+    // keep an explicit choice, otherwise follow the line
+    if(parts.some(p => p.id === prev)){ sel.value = prev; showModelInfo(); }
+    else applyLineModel();
     setApiStatus(true, `Inspection service online · ${parts.length} part model${parts.length>1?'s':''} loaded`);
   }catch(e){
     sel.innerHTML = '<option value="">unavailable</option>';
@@ -825,6 +873,32 @@ function renderVerdict(r){
   document.getElementById('verdictConf').textContent = r.confidence.toFixed(2);
   document.getElementById('verdictBar').style.width = (r.confidence * 100) + '%';
   document.getElementById('verdictWhy').textContent = r.reason;
+  /* Confidence is clipped at both ends, and its lower anchor is the MEDIAN of the
+     good calibration parts -- so half of all good parts read exactly 1.00 and any
+     clear defect reads exactly 0.00. That is correct, but it means the headline
+     number is mostly 1.00 or 0.00 in normal use and cannot separate a marginal part
+     from a comfortable one. Severity is the same measurement before clipping, so it
+     keeps moving across the whole range; show it on every scan, pass or fail. */
+  const sev = document.getElementById('verdictSeverity');
+  if(r.severity === undefined){
+    sev.style.display = 'none';
+  }else{
+    sev.style.display = 'block';
+    // a part better than the median good one scores below zero; floor it, since
+    // "-43% of the limit" reads as a fault rather than as a very clean part
+    const pct = Math.max(0, Math.round(r.severity * 100));
+    sev.innerHTML = r.verdict === 'OK'
+      ? `Worst region is at <b>${pct}%</b> of the reject limit`
+        + (r.affected_pct > 0 ? `; <b>${r.affected_pct.toFixed(1)}%</b> of the part is past it` : '')
+        + `. <span style="color:var(--sub)">Below 100% is a pass. Confidence pins at 1.00 `
+        + `for any part at or better than a typical good one, so watch this number instead `
+        + `to see drift coming.</span>`
+      : `Worst region is at <b>${pct}%</b> of the reject limit — <b>${r.severity.toFixed(2)}×</b> `
+        + `across the normal band; <b>${r.affected_pct.toFixed(1)}%</b> of the part is past it. `
+        + `<span style="color:var(--sub)">Confidence is how sure the model is that the whole `
+        + `part is good, not how much of it looks good — one bad region is enough, so it `
+        + `bottoms out at 0.00 well before the whole part is bad.</span>`;
+  }
   const outline = r.outline_confidence === null || r.outline_confidence === undefined
     ? 'n/a' : r.outline_confidence.toFixed(2);
   document.getElementById('verdictFacts').innerHTML =
