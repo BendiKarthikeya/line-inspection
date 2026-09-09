@@ -549,15 +549,40 @@ def image_score(dists: np.ndarray, pct: float = 99.0) -> float:
     return float(np.percentile(dists, pct))
 
 
+# a median this small means the query is essentially a duplicate of a master;
+# dividing by it would turn ordinary noise into a huge ratio
+CONTRAST_FLOOR = 0.002
+
+
+def contrast_map(dists: np.ndarray, floor: float = CONTRAST_FLOOR) -> np.ndarray:
+    """Rescale patch distances by the image's own typical distance.
+
+    Absolute distance answers "how far is this patch from anything good", which
+    conflates two very different things: a mark on one spot, and a photo that is
+    simply darker or closer than the golden set. The second lifts *every* patch
+    at once, so on a handheld line it swamps the first -- a clean part shot in
+    poor light can out-score a defective part shot well.
+
+    Dividing by the median makes each patch relative to that photo's own normal
+    level. A uniform shift cancels; a local defect, which leaves the median
+    alone, stands out at its full size. Use it when the defect is small and the
+    lighting is not controlled.
+    """
+    return dists / max(float(np.median(dists)), floor)
+
+
 class Model:
     """A trained reference bank for one part type, plus its calibration."""
 
     def __init__(self, bank: np.ndarray, cal: dict, roi: Roi, grid: int, meta: dict,
                  normalize: bool = False, shapes: np.ndarray | None = None,
                  shape_cal: dict | None = None, contours: np.ndarray | None = None,
-                 contour_cal: dict | None = None, hole_cal: dict | None = None):
+                 contour_cal: dict | None = None, hole_cal: dict | None = None,
+                 contrast: bool = False):
         self.bank, self.cal, self.roi, self.grid, self.meta = bank, cal, roi, grid, meta
         self.normalize = normalize
+        self.contrast = contrast        # score each patch against this photo's own
+                                        # normal level rather than in absolute terms
         self.shapes = shapes            # legacy descriptor bank (opt-in --shape-check)
         self.shape_cal = shape_cal
         self.contours = contours        # (M, N, 2) normalised outlines of the good parts
@@ -577,7 +602,8 @@ class Model:
             sidecar=np.array(json.dumps({
                 "cal": self.cal, "roi": asdict(self.roi),
                 "grid": self.grid, "meta": self.meta,
-                "normalize": self.normalize, "shape_cal": self.shape_cal,
+                "normalize": self.normalize, "contrast": self.contrast,
+                "shape_cal": self.shape_cal,
                 "contour_cal": self.contour_cal, "hole_cal": self.hole_cal,
             })),
         )
@@ -591,12 +617,15 @@ class Model:
                    z["shapes"] if "shapes" in z.files else None,
                    side.get("shape_cal"),
                    z["contours"] if "contours" in z.files else None,
-                   side.get("contour_cal"), side.get("hole_cal"))
+                   side.get("contour_cal"), side.get("hole_cal"),
+                   side.get("contrast", False))
 
     # ---- inference ----
     def score(self, img: Image.Image, fx: FeatureExtractor):
         feats = fx([img])[0]
         d = patch_distances(feats, self.bank)
+        if self.contrast:
+            d = contrast_map(d)
         return image_score(d), d.reshape(self.grid, self.grid)
 
     # ---- shape ----
@@ -726,7 +755,16 @@ class Model:
         box = boxes[failed] if self.verdict(conf) != "OK" else None
         box = _min_size(box, raw.size, frac=0.11)
 
+        # Confidence saturates at 0.00 for anything past conf_hi, which tells an
+        # operator a part is bad but not how bad, and reads as implausible next to
+        # a part that is mostly fine. These two say that: how far the worst region
+        # is beyond the normal band, and how much of the part is actually affected.
+        lo, hi = self.cal["conf_lo"], self.cal["conf_hi"]
+        severity = (score - lo) / max(hi - lo, 1e-6)
+        affected = float((amap > hi).mean())
+
         return {"score": score, "confidence": conf, "texture_confidence": tex_conf,
+                "severity": float(severity), "affected_frac": affected,
                 "outline_score": out_score, "outline_confidence": out_conf,
                 "outline_where": out_where, "hole_sigma": hole_sig,
                 "hole_ratio": hole_ratio, "hole_confidence": hole_conf,
