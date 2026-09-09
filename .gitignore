@@ -1,0 +1,17 @@
+# virtualenv
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# inspection photos: large binaries, kept on disk not in git.
+# folder structure is preserved by the .gitkeep files.
+data/**/*.jpg
+data/**/*.jpeg
+data/**/*.png
+data/**/*.bmp
+data/**/*.webp
+data/**/*.heic
+data/**/*.heif

@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Line Inspection Dashboard</title>
+<style>
+  :root{
+    --bg:#ffffff;
+    --panel:#ffffff;
+    --sidebar:#0d0d0d;
+    --ink:#0d0d0d;
+    --sub:#5b5b5b;
+    --line:#e2e2e2;
+    --line-strong:#0d0d0d;
+    --hover:#f4f4f4;
+
+    --ok:#178a4c;
+    --ok-bg:#eef9f2;
+    --review:#b45309;
+    --review-bg:#fff8e9;
+    --ng:#c92a2a;
+    --ng-bg:#fdedec;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:-apple-system,"Segoe UI",Inter,Helvetica,Arial,sans-serif;
+    font-size:13.5px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{display:grid;grid-template-columns:220px 1fr;min-height:100vh;}
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar{background:var(--sidebar);color:#fff;padding:22px 0;display:flex;flex-direction:column;}
+  .sidebar .logo{padding:0 22px 26px;font-weight:700;font-size:15px;letter-spacing:.01em;border-bottom:1px solid #2a2a2a;margin-bottom:14px;}
+  .sidebar .logo small{display:block;font-weight:400;color:#9a9a9a;font-size:11px;margin-top:3px;}
+  .nav-group{padding:4px 14px 18px;}
+  .nav-label{font-size:10px;letter-spacing:.08em;color:#7a7a7a;padding:6px 8px;text-transform:uppercase;}
+  .nav-item{display:flex;align-items:center;gap:10px;padding:9px 8px;border-radius:4px;color:#c9c9c9;cursor:pointer;font-size:13px;}
+  .nav-item:hover{background:#1c1c1c;color:#fff;}
+  .nav-item.active{background:#fff;color:#0d0d0d;font-weight:600;}
+  .nav-dot{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.5;flex-shrink:0;}
+  .sidebar-foot{margin-top:auto;padding:14px 22px 0;border-top:1px solid #2a2a2a;font-size:11.5px;color:#8a8a8a;}
+  .sidebar-foot .row{display:flex;justify-content:space-between;padding:6px 0;}
+  .sidebar-foot .ok{color:#fff;}
+
+  /* ---------------- main ---------------- */
+  .main{display:flex;flex-direction:column;min-height:100vh;}
+  .topbar{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:18px 28px;border-bottom:1px solid var(--line);
+  }
+  .topbar h1{font-size:19px;margin:0;font-weight:700;}
+
+  .selectbar{
+    display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;padding:14px 28px;border-bottom:1px solid var(--line);background:#fafafa;
+  }
+  .selectbar .grp{display:flex;flex-direction:column;gap:4px;}
+  .selectbar label{font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--sub);}
+  select{
+    font-family:inherit;font-size:12.5px;
+    border:1px solid var(--line-strong);background:#fff;color:var(--ink);
+    padding:8px 12px;border-radius:4px;min-width:150px;
+  }
+  .addproduct-wrap{position:relative;margin-left:auto;}
+  .addproduct-btn{
+    font-family:inherit;font-size:12.5px;font-weight:600;padding:8px 14px;border-radius:4px;
+    border:1px dashed var(--line-strong);background:#fff;cursor:pointer;color:var(--ink);
+  }
+  .addproduct-btn:hover{background:var(--hover);}
+  .addproduct-pop{
+    display:none;position:absolute;right:0;top:calc(100% + 8px);background:#fff;
+    border:1px solid var(--line-strong);border-radius:6px;padding:14px;width:220px;
+    box-shadow:0 6px 18px rgba(0,0,0,.08);z-index:20;
+  }
+  .addproduct-pop.open{display:block;}
+  .addproduct-pop label{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--sub);margin-bottom:6px;}
+  .addproduct-pop input{width:100%;font-family:inherit;font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:4px;margin-bottom:10px;}
+  .addproduct-pop .row{display:flex;gap:8px;}
+
+  .content{padding:24px 28px 40px;flex:1;}
+
+  /* KPI row */
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px;}
+  .kpi{border:1px solid var(--line);border-radius:6px;padding:12px 14px;}
+  .kpi .lbl{font-size:10.5px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em;margin-bottom:7px;}
+  .kpi .val{font-size:20px;font-weight:700;line-height:1;}
+  .kpi .val .pct{font-size:12.5px;font-weight:600;color:var(--sub);margin-left:6px;}
+  .kpi .sub{font-size:11px;color:var(--sub);margin-top:6px;}
+  .kpi.neutral{border-color:var(--line-strong);}
+  .kpi.ok{background:var(--ok-bg);border-color:var(--ok);}
+  .kpi.ok .val{color:var(--ok);}
+  .kpi.review{background:var(--review-bg);border-color:var(--review);}
+  .kpi.review .val{color:var(--review);}
+  .kpi.ng{background:var(--ng-bg);border-color:var(--ng);}
+  .kpi.ng .val{color:var(--ng);}
+
+  .panel{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel);margin-bottom:16px;}
+  .panel-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);gap:10px;}
+  .panel-head h2{font-size:14px;margin:0;font-weight:700;display:flex;align-items:center;gap:8px;}
+  .panel-head .headright{display:flex;align-items:center;gap:10px;}
+  .panel-head .link{font-size:12px;color:var(--sub);cursor:pointer;}
+  .panel-head .count{font-size:12px;color:var(--sub);}
+  .logs-btn{
+    font-family:inherit;font-size:11.5px;font-weight:600;padding:6px 11px;border-radius:4px;
+    border:1px solid var(--line-strong);background:#fff;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+  }
+  .logs-btn:hover{background:var(--hover);}
+  .logs-btn svg{width:13px;height:13px;}
+
+  /* review / not-okay queue */
+  .queue-item{display:flex;justify-content:space-between;align-items:center;padding:13px 18px;border-bottom:1px solid var(--line);gap:12px;}
+  .queue-item:last-child{border-bottom:none;}
+  .queue-item .info .top{font-size:12.5px;font-weight:700;}
+  .queue-item .info .meta{font-size:11.5px;color:var(--sub);margin-top:3px;}
+  .queue-item .wait{font-size:11px;color:var(--sub);margin-right:14px;white-space:nowrap;}
+  .queue-actions{display:flex;gap:6px;align-items:center;flex-shrink:0;}
+  .mini-btn{font-family:inherit;font-size:11px;padding:6px 12px;border-radius:4px;border:1px solid var(--line-strong);background:#fff;cursor:pointer;}
+  .mini-btn.dark{background:var(--ink);color:#fff;}
+  .mini-btn.approve{border-color:var(--ok);color:var(--ok);}
+  .mini-btn.approve.dark{background:var(--ok);color:#fff;border-color:var(--ok);}
+  .mini-btn.reject{border-color:var(--ng);color:var(--ng);}
+  .empty-row{padding:16px 18px;font-size:12px;color:var(--sub);}
+
+  /* live queue table */
+  table{width:100%;border-collapse:collapse;}
+  thead th{
+    text-align:left;font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--sub);
+    font-weight:600;padding:10px 18px;border-bottom:1px solid var(--line);background:#fafafa;
+  }
+  tbody td{padding:12px 18px;border-bottom:1px solid var(--line);font-size:12.8px;vertical-align:middle;}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr.main-row:hover{background:var(--hover);}
+  .serial{font-weight:700;}
+
+  .status{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:20px;border:1px solid transparent;white-space:nowrap;}
+  .status .sw{width:6px;height:6px;border-radius:50%;background:currentColor;}
+  .status.ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok);}
+  .status.ng{background:var(--ng-bg);color:var(--ng);border-color:var(--ng);}
+  .status.review{background:var(--review-bg);color:var(--review);border-color:var(--review);}
+
+  .more-btn{
+    width:26px;height:26px;border-radius:5px;border:1px solid var(--line-strong);background:#fff;cursor:pointer;
+    font-size:14px;line-height:1;color:var(--ink);
+  }
+  .more-btn:hover{background:var(--hover);}
+  .more-btn.on{background:var(--ink);color:#fff;}
+
+  .detail-row td{background:#fafafa;padding:0;}
+  .detail-row .inner{display:none;padding:14px 18px;gap:16px;align-items:flex-start;}
+  .detail-row.open .inner{display:flex;}
+  .detail-conf{flex-shrink:0;}
+  .detail-conf .num{font-weight:700;font-size:14px;}
+  .detail-conf .conf-bar{width:70px;}
+  .detail-reason{font-size:12px;color:var(--sub);line-height:1.5;max-width:420px;}
+  .detail-reason .none{color:#9a9a9a;font-style:italic;}
+
+  .conf-bar{width:56px;height:4px;background:var(--line);border-radius:2px;margin-top:5px;}
+  .conf-fill{height:100%;background:var(--ink);border-radius:2px;}
+
+  .thumb{width:52px;height:40px;border:1px solid var(--line-strong);border-radius:3px;position:relative;background:#f2f2f2;flex-shrink:0;}
+  .thumb .corner{position:absolute;width:7px;height:7px;border-color:var(--ink);}
+  .thumb .c1{top:2px;left:2px;border-top:1.5px solid;border-left:1.5px solid;}
+  .thumb .c2{top:2px;right:2px;border-top:1.5px solid;border-right:1.5px solid;}
+  .thumb .c3{bottom:2px;left:2px;border-bottom:1.5px solid;border-left:1.5px solid;}
+  .thumb .c4{bottom:2px;right:2px;border-bottom:1.5px solid;border-right:1.5px solid;}
+  .thumb .zone{position:absolute;border:1.5px dashed var(--ink);border-radius:2px;}
+  .thumb-dash{width:52px;text-align:center;color:var(--sub);font-size:13px;}
+
+  /* settings / system health */
+  .health-row{display:flex;justify-content:space-between;align-items:center;padding:13px 18px;border-bottom:1px solid var(--line);font-size:12.5px;}
+  .health-row:last-child{border-bottom:none;}
+  .health-row .name{font-weight:600;}
+  .health-row .stat{display:flex;align-items:center;gap:7px;color:var(--sub);font-size:11.5px;}
+  .health-dot{width:7px;height:7px;border-radius:50%;background:var(--ink);}
+  .health-dot.warn{background:#fff;border:1.5px solid var(--ink);}
+
+  .hist-icon{width:16px;height:16px;flex-shrink:0;}
+
+
+  #view-settings{display:none;}
+  #view-inspect{display:none;}
+
+  /* ---------------- live inspection ---------------- */
+  .insp-grid{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:start;}
+  .drop{
+    border:1.5px dashed var(--line-strong);border-radius:6px;padding:34px 20px;text-align:center;
+    cursor:pointer;background:#fafafa;transition:background .12s;
+  }
+  .drop:hover,.drop.hot{background:var(--hover);}
+  .drop .big{font-size:13.5px;font-weight:700;margin-bottom:5px;}
+  .drop .small{font-size:11.5px;color:var(--sub);line-height:1.6;}
+  .drop input{display:none;}
+
+  .verdict-card{padding:18px;display:flex;gap:18px;align-items:flex-start;}
+  .shotwrap{position:relative;width:190px;flex-shrink:0;}
+  /* plain cv2.rectangle(out, (x0,y0), (x1,y1), (255,0,0), 3) look: a hard red
+     outline, nothing else -- no fill, no glow, no caption over the part */
+  .shotwrap .box{
+    position:absolute;border:3px solid rgb(255,0,0);pointer-events:none;
+  }
+  .shottabs{display:flex;gap:4px;margin-top:7px;}
+  .shottabs button{
+    flex:1;font-family:inherit;font-size:10px;padding:4px 0;border-radius:3px;
+    border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--sub);
+  }
+  .shottabs button.on{background:var(--ink);color:#fff;border-color:var(--ink);}
+  .verdict-card .shot{
+    width:190px;height:190px;flex-shrink:0;border:1px solid var(--line-strong);border-radius:5px;
+    object-fit:cover;background:#f2f2f2;
+  }
+  .verdict-card .vbody{flex:1;min-width:0;}
+  .verdict-badge{
+    display:inline-flex;align-items:center;gap:7px;font-size:15px;font-weight:700;
+    padding:7px 15px;border-radius:20px;border:1px solid transparent;margin-bottom:12px;
+  }
+  .verdict-badge .sw{width:8px;height:8px;border-radius:50%;background:currentColor;}
+  .verdict-badge.ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok);}
+  .verdict-badge.review{background:var(--review-bg);color:var(--review);border-color:var(--review);}
+  .verdict-badge.ng{background:var(--ng-bg);color:var(--ng);border-color:var(--ng);}
+  .verdict-card .conf-line{display:flex;align-items:baseline;gap:10px;margin-bottom:6px;}
+  .verdict-card .conf-line .num{font-size:26px;font-weight:700;line-height:1;}
+  .verdict-card .conf-line .lbl{font-size:11px;color:var(--sub);text-transform:uppercase;letter-spacing:.05em;}
+  .verdict-card .bigbar{height:6px;background:var(--line);border-radius:3px;margin-bottom:14px;}
+  .verdict-card .bigbar span{display:block;height:100%;border-radius:3px;background:var(--ink);}
+  .verdict-card .why{font-size:12.5px;color:var(--sub);line-height:1.55;margin-bottom:12px;}
+  .verdict-card .facts{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:11px;color:var(--sub);}
+  .verdict-card .facts b{color:var(--ink);font-weight:600;}
+
+  .api-row{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--sub);padding:12px 18px;border-top:1px solid var(--line);}
+  .api-dot{width:7px;height:7px;border-radius:50%;background:#c9c9c9;flex-shrink:0;}
+  .api-dot.up{background:var(--ok);}
+  .api-dot.down{background:var(--ng);}
+  .api-row code{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--ink);}
+  .hint{font-size:11.5px;color:var(--sub);line-height:1.6;padding:14px 18px;}
+  .hint code{font-family:ui-monospace,Menlo,monospace;background:#f4f4f4;padding:1px 5px;border-radius:3px;}
+
+  /* modal */
+  .modal-overlay{display:none;position:fixed;inset:0;background:rgba(13,13,13,.4);z-index:50;align-items:center;justify-content:center;}
+  .modal-overlay.open{display:flex;}
+  .modal{background:#fff;border-radius:8px;width:520px;max-width:92vw;max-height:85vh;overflow:auto;border:1px solid var(--line-strong);}
+  .modal-head{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line);}
+  .modal-head h3{margin:0;font-size:15px;}
+  .modal-close{border:none;background:none;font-size:18px;cursor:pointer;color:var(--sub);line-height:1;}
+  .modal-body{padding:18px 20px;}
+  .log-block{border:1px solid var(--line);border-radius:6px;margin-bottom:14px;overflow:hidden;}
+  .log-block:last-child{margin-bottom:0;}
+  .log-block .lb-head{padding:10px 14px;background:#fafafa;border-bottom:1px solid var(--line);font-weight:700;font-size:12.5px;}
+  .log-block .lb-stats{display:grid;grid-template-columns:repeat(3,1fr);}
+  .log-block .lb-stats div{padding:12px 14px;text-align:center;border-right:1px solid var(--line);}
+  .log-block .lb-stats div:last-child{border-right:none;}
+  .log-block .lb-stats .n{font-size:18px;font-weight:700;display:block;}
+  .log-block .lb-stats .l{font-size:10.5px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em;margin-top:4px;}
+  .log-block .lb-stats .approved .n{color:var(--ok);}
+  .log-block .lb-stats .rejected .n{color:var(--ng);}
+
+  @media (max-width:1100px){
+    .kpis{grid-template-columns:1fr 1fr;}
+  }
+  @media (max-width:720px){
+    .app{grid-template-columns:1fr;}
+    .sidebar{display:none;}
+    .kpis{grid-template-columns:1fr;}
+    table{display:block;overflow-x:auto;}
+    .selectbar{flex-wrap:wrap;}
+    .addproduct-wrap{margin-left:0;}
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ============ SIDEBAR ============ -->
+  <div class="sidebar">
+    <div class="logo">Line Inspection<small>Motherson · KY FSB</small></div>
+
+    <div class="nav-group">
+      <div class="nav-label">Monitor</div>
+      <div class="nav-item active" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Overview</div>
+      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Live line</div>
+      <div class="nav-item" onclick="showNav(this,'inspect')"><span class="nav-dot"></span> Live inspection</div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-label">Records</div>
+      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Findings</div>
+      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Traceability</div>
+      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Defect log</div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-label">System</div>
+      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Model versions</div>
+      <div class="nav-item" onclick="showNav(this,'settings')"><span class="nav-dot"></span> Settings</div>
+    </div>
+
+    <div class="sidebar-foot">
+      <div class="row"><span>Edge node</span><span class="ok">ORIN-04</span></div>
+      <div class="row"><span>Shift</span><span class="ok">B · 14:00–22:00</span></div>
+    </div>
+  </div>
+
+  <!-- ============ MAIN ============ -->
+  <div class="main">
+    <div class="topbar">
+      <h1 id="stageTitle">Checkpoint 1 — Pre-Stitch Component</h1>
+    </div>
+
+    <div class="selectbar">
+      <div class="grp">
+        <label>Checkpoint</label>
+        <select id="checkpointSelect" onchange="onCheckpointChange()">
+          <option value="cp1">Checkpoint 1 — Pre-Stitch Component</option>
+          <option value="cp2">Checkpoint 2 — End of Line Assembly</option>
+          <option value="fg">FG Trolley Transfer</option>
+        </select>
+      </div>
+      <div class="grp">
+        <label>Part</label>
+        <select id="partSelect"><option>Seat Cover</option><option>Headrest</option><option>Bolster</option></select>
+      </div>
+      <div class="grp">
+        <label>Line</label>
+        <select id="lineSelect"><option>Line 4</option><option>Line 1</option><option>Line 2</option><option>Line 3</option></select>
+      </div>
+      <div class="grp">
+        <label>Date</label>
+        <select><option>Today · Sep 3</option><option>Yesterday</option><option>Last 7 days</option></select>
+      </div>
+
+      <div class="addproduct-wrap">
+        <button class="addproduct-btn" onclick="toggleAddProduct()">+ Add products</button>
+        <div class="addproduct-pop" id="addProductPop">
+          <label>Number of products</label>
+          <input type="number" min="1" id="addProductInput" placeholder="e.g. 50">
+          <div class="row">
+            <button class="mini-btn dark" style="flex:1" onclick="submitAddProduct()">Add</button>
+            <button class="mini-btn" style="flex:1" onclick="toggleAddProduct()">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= OVERVIEW ================= -->
+    <div class="content" id="view-overview">
+
+      <div class="kpis">
+        <div class="kpi neutral">
+          <div class="lbl">Parts inspected</div>
+          <div class="val" id="kpiInspected">1,204</div>
+        </div>
+        <div class="kpi ok">
+          <div class="lbl">OK</div>
+          <div class="val"><span id="kpiOkNum">1,141</span><span class="pct" id="kpiOkPct">94.8%</span></div>
+        </div>
+        <div class="kpi review">
+          <div class="lbl">Review</div>
+          <div class="val"><span id="kpiReviewNum">2</span><span class="pct" id="kpiReviewPct">0.2%</span></div>
+        </div>
+        <div class="kpi ng">
+          <div class="lbl">Not Okay</div>
+          <div class="val"><span id="kpiNgNum">63</span><span class="pct" id="kpiNgPct">5.2%</span></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Review queue <span class="count" id="queueCount">3 pending</span></h2>
+          <div class="headright">
+            <button class="logs-btn" onclick="openDefectLogs()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+              Defect logs
+            </button>
+          </div>
+        </div>
+        <div id="queueList"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Not okay queue <span class="count" id="ngQueueCount">1 pending</span></h2>
+        </div>
+        <div id="ngQueueList"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>
+            <svg class="hist-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 3"/>
+            </svg>
+            Live queue
+          </h2>
+          <span class="link">View all</span>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Serial</th><th>Result</th><th></th></tr>
+          </thead>
+          <tbody id="partsBody"></tbody>
+        </table>
+      </div>
+
+    </div>
+
+    <!-- ================= LIVE INSPECTION ================= -->
+    <div class="content" id="view-inspect">
+      <div class="insp-grid">
+        <div>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Scan a part</h2>
+              <div class="headright">
+                <select id="inspPart" style="min-width:180px"></select>
+              </div>
+            </div>
+            <div style="padding:18px">
+              <label class="drop" id="dropZone">
+                <input type="file" id="inspFile" accept="image/*" capture="environment">
+                <div class="big">Take a photo or drop an image</div>
+                <div class="small">
+                  Shoot from the fixed overhead position, whole part in frame.<br>
+                  JPG / PNG / HEIC.
+                </div>
+              </label>
+            </div>
+            <div class="api-row">
+              <span class="api-dot" id="apiDot"></span>
+              <span id="apiMsg">checking inspection service…</span>
+              <code style="margin-left:auto" id="apiUrl"></code>
+            </div>
+          </div>
+
+          <div class="panel" id="verdictPanel" style="display:none">
+            <div class="panel-head">
+              <h2>Result</h2>
+              <span class="count" id="verdictSerial"></span>
+            </div>
+            <div class="verdict-card">
+              <div class="shotwrap">
+                <img class="shot" id="verdictShot" alt="inspected part, defect region boxed">
+                <div class="box" id="verdictBox" style="display:none"></div>
+                <div class="shottabs">
+                  <button id="tabPhoto" class="on" onclick="showShot('photo')">Photo</button>
+                  <button id="tabHeat" onclick="showShot('heat')">Heat map</button>
+                </div>
+              </div>
+              <div class="vbody">
+                <div class="verdict-badge" id="verdictBadge"><span class="sw"></span><span id="verdictText"></span></div>
+                <div class="conf-line">
+                  <span class="num" id="verdictConf"></span>
+                  <span class="lbl">confidence</span>
+                </div>
+                <div class="bigbar"><span id="verdictBar"></span></div>
+                <div class="why" id="verdictWhy"></div>
+                <div class="facts" id="verdictFacts"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="panel">
+            <div class="panel-head"><h2>Session</h2><span class="count" id="sessCount">0 scanned</span></div>
+            <table>
+              <thead><tr><th>Serial</th><th>Result</th></tr></thead>
+              <tbody id="sessBody"></tbody>
+            </table>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>Reference model</h2></div>
+            <div class="hint" id="modelInfo">Select a part to see its trained reference set.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= SETTINGS ================= -->
+    <div class="content" id="view-settings">
+      <div class="panel">
+        <div class="panel-head"><h2>System health</h2></div>
+        <div class="health-row"><span class="name">Camera — CP1</span><span class="stat"><span class="health-dot"></span>online</span></div>
+        <div class="health-row"><span class="name">Camera — CP2</span><span class="stat"><span class="health-dot"></span>online</span></div>
+        <div class="health-row"><span class="name">Barcode scanner</span><span class="stat"><span class="health-dot"></span>online</span></div>
+        <div class="health-row"><span class="name">Edge inference</span><span class="stat"><span class="health-dot warn"></span>412ms avg</span></div>
+        <div class="health-row"><span class="name">Database sync</span><span class="stat"><span class="health-dot"></span>current</span></div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<!-- ============ DEFECT LOGS MODAL ============ -->
+<div class="modal-overlay" id="defectLogsModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Defect logs</h3>
+      <button class="modal-close" onclick="closeDefectLogs()">&times;</button>
+    </div>
+    <div class="modal-body" id="defectLogsBody"></div>
+  </div>
+</div>
+
+<script>
+const DATA = {
+  cp1: {
+    title: "Checkpoint 1 — Pre-Stitch Component",
+    inspected: 1204, ok: 1141, ng: 63,
+    stats: { review:{approved:0, rejected:0}, ng:{approved:0, rejected:0} },
+    queue: [
+      {serial:"4471-KY-1042", meta:"Fabric texture score near anomaly threshold", wait:"9s", conf:0.61, reason:"Fabric texture score borderline against golden panel distribution.", img:true},
+      {serial:"4471-KY-1039", meta:"Label OCR partial serial match", wait:"22s", conf:0.58, reason:"Label OCR returned a partial serial match, needs operator confirmation.", img:true}
+    ],
+    ngQueue: [
+      {serial:"4471-KY-1040", meta:"Stitch skip suspected near seam edge", wait:"15s", conf:0.28, reason:"Possible stitch skip detected near seam edge; confirm before scrap.", img:true}
+    ],
+    parts: [
+      {serial:"4471-KY-1044", conf:0.98, result:"ok", reason:"High confidence — component classified and surface passed anomaly check."},
+      {serial:"4471-KY-1043", conf:0.61, result:"review", reason:"Fabric texture score borderline against golden panel distribution.", img:true},
+      {serial:"4471-KY-1041", conf:0.34, result:"ng", reason:"Stain detected on panel surface, outside acceptable texture variance.", img:true},
+      {serial:"4471-KY-1038", conf:0.96, result:"ok", reason:"High confidence — label text and part classification matched."},
+      {serial:"4471-KY-1036", conf:0.71, result:"review", reason:"Component orientation ambiguous, routed for operator confirmation.", img:true}
+    ]
+  },
+  cp2: {
+    title: "Checkpoint 2 — End of Line Assembly",
+    inspected: 873, ok: 842, ng: 31,
+    stats: { review:{approved:0, rejected:0}, ng:{approved:0, rejected:0} },
+    queue: [
+      {serial:"4471-KY-0297", meta:"Wire band retainer detection below threshold", wait:"12s", conf:0.52, reason:"Wire band retainer detection confidence below threshold.", img:true},
+      {serial:"4471-KY-0291", meta:"Notch match near tolerance edge", wait:"34s", conf:0.64, reason:"Notch match fell just inside the tolerance edge, needs confirmation.", img:true},
+      {serial:"4471-KY-0288", meta:"Label OCR string partial match", wait:"51s", conf:0.57, reason:"Label OCR string partially matched expected pattern.", img:true}
+    ],
+    ngQueue: [
+      {serial:"4471-KY-0293", meta:"Possible mislabel — low OCR confidence", wait:"40s", conf:0.22, reason:"OCR string mismatch on regulatory label; confirm before rework.", img:true}
+    ],
+    parts: [
+      {serial:"4471-KY-0298", conf:0.97, result:"ok", reason:"High confidence — 19/19 sequence points and stitch margin within spec."},
+      {serial:"4471-KY-0297", conf:0.52, result:"review", reason:"Wire band retainer detection confidence below threshold.", img:true},
+      {serial:"4471-KY-0296", conf:0.06, result:"ng", reason:"GT line crossing detected on regulatory label — welding defect.", img:true},
+      {serial:"4471-KY-0295", conf:0.99, result:"ok", reason:"High confidence — all sequence, label, and stitch checks passed."},
+      {serial:"4471-KY-0294", conf:0.94, result:"ok", reason:"High confidence — headrest panel sequence and label matched."}
+    ]
+  },
+  fg: {
+    title: "FG Trolley Transfer",
+    inspected: 839, ok: 839, ng: 0,
+    stats: { review:{approved:0, rejected:0}, ng:{approved:0, rejected:0} },
+    queue: [],
+    ngQueue: [],
+    parts: [
+      {serial:"4471-KY-0298", conf:1.0, result:"ok", reason:"Transfer scan confirmed, cycle time closed at 38.1s."},
+      {serial:"4471-KY-0295", conf:1.0, result:"ok", reason:"Transfer scan confirmed, cycle time closed at 39.6s."},
+      {serial:"4471-KY-0294", conf:1.0, result:"ok", reason:"Transfer scan confirmed, cycle time closed at 37.8s."}
+    ]
+  }
+};
+
+// baseline "ever entered queue" counts, fixed at load time
+Object.keys(DATA).forEach(k=>{
+  DATA[k].stats.review.total = DATA[k].queue.length;
+  DATA[k].stats.ng.total = DATA[k].ngQueue.length;
+});
+
+let currentCp = 'cp1';
+
+function statusLabel(r){
+  if(r==="ok") return "OK";
+  if(r==="ng") return "NOT OKAY";
+  return "REVIEW";
+}
+
+function renderThumb(hasImg){
+  if(!hasImg) return '<span class="thumb-dash">—</span>';
+  return `<div class="thumb">
+    <div class="corner c1"></div><div class="corner c2"></div>
+    <div class="corner c3"></div><div class="corner c4"></div>
+    <div class="zone" style="width:18px;height:14px;top:12px;left:16px;"></div>
+  </div>`;
+}
+
+function renderQueue(list, kind){
+  if(!list.length) return `<div class="empty-row">No parts pending ${kind==='review' ? 'review' : 'disposition'} at this checkpoint.</div>`;
+  return list.map((q,i) => `
+    <div class="queue-item">
+      <div class="info">
+        <div class="top">${q.serial}</div>
+        <div class="meta">${q.meta}</div>
+      </div>
+      <div class="queue-actions">
+        <span class="wait">waiting ${q.wait}</span>
+        <button class="mini-btn ${kind==='review' ? 'approve dark' : 'dark'}" onclick="queueAction('${kind}', ${i}, 'approve')">${kind==='review' ? 'Approve' : 'Accept'}</button>
+        <button class="mini-btn reject" onclick="queueAction('${kind}', ${i}, 'reject')">Reject</button>
+      </div>
+    </div>`).join('');
+}
+
+function queueAction(kind, idx, action){
+  const d = DATA[currentCp];
+  const list = kind === 'review' ? d.queue : d.ngQueue;
+  const stats = kind === 'review' ? d.stats.review : d.stats.ng;
+  list.splice(idx, 1);
+  if(action === 'approve') stats.approved++; else stats.rejected++;
+  render(currentCp);
+}
+
+function renderLiveQueue(parts){
+  return parts.map((p,i) => `
+    <tr class="main-row">
+      <td><div class="serial">${p.serial}</div></td>
+      <td><span class="status ${p.result}"><span class="sw"></span> ${statusLabel(p.result)}</span></td>
+      <td style="text-align:right;"><button class="more-btn" id="more-${i}" onclick="toggleDetail(${i})">&#8943;</button></td>
+    </tr>
+    <tr class="detail-row" id="detail-${i}">
+      <td colspan="3">
+        <div class="inner">
+          ${renderThumb(p.img)}
+          <div class="detail-conf">
+            <div class="num">${p.conf.toFixed(2)}</div>
+            <div class="conf-bar"><div class="conf-fill" style="width:${p.conf*100}%"></div></div>
+          </div>
+          <div class="detail-reason">
+            ${p.result === 'ok' ? '<span class="none">No issues found.</span>' : p.reason}
+          </div>
+        </div>
+      </td>
+    </tr>`).join('');
+}
+
+function toggleDetail(i){
+  const row = document.getElementById(`detail-${i}`);
+  const btn = document.getElementById(`more-${i}`);
+  row.classList.toggle('open');
+  btn.classList.toggle('on');
+}
+
+function render(cpKey){
+  currentCp = cpKey;
+  const d = DATA[cpKey];
+  document.getElementById('stageTitle').textContent = d.title;
+
+  document.getElementById('kpiInspected').textContent = d.inspected.toLocaleString();
+  document.getElementById('kpiOkNum').textContent = d.ok.toLocaleString();
+  document.getElementById('kpiNgNum').textContent = d.ng.toLocaleString();
+  const okPct = d.inspected ? ((d.ok/d.inspected)*100).toFixed(1) : "0.0";
+  const ngPct = d.inspected ? ((d.ng/d.inspected)*100).toFixed(1) : "0.0";
+  const reviewPct = d.inspected ? ((d.queue.length/d.inspected)*100).toFixed(1) : "0.0";
+  document.getElementById('kpiOkPct').textContent = okPct + "%";
+  document.getElementById('kpiNgPct').textContent = ngPct + "%";
+  document.getElementById('kpiReviewNum').textContent = d.queue.length;
+  document.getElementById('kpiReviewPct').textContent = reviewPct + "%";
+
+  document.getElementById('queueCount').textContent = d.queue.length + " pending";
+  document.getElementById('queueList').innerHTML = renderQueue(d.queue, 'review');
+
+  document.getElementById('ngQueueCount').textContent = d.ngQueue.length + " pending";
+  document.getElementById('ngQueueList').innerHTML = renderQueue(d.ngQueue, 'ng');
+
+  document.getElementById('partsBody').innerHTML = renderLiveQueue(d.parts);
+}
+
+function onCheckpointChange(){
+  render(document.getElementById('checkpointSelect').value);
+}
+
+function showNav(el, view){
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  el.classList.add('active');
+  ['overview','inspect','settings'].forEach(v => {
+    document.getElementById('view-' + v).style.display = v === view ? 'block' : 'none';
+  });
+  if(view === 'inspect') refreshParts();
+}
+
+/* -------- add products popover -------- */
+function toggleAddProduct(){
+  document.getElementById('addProductPop').classList.toggle('open');
+}
+function submitAddProduct(){
+  const input = document.getElementById('addProductInput');
+  const n = parseInt(input.value, 10);
+  if(!n || n <= 0){ input.focus(); return; }
+  DATA[currentCp].inspected += n;
+  DATA[currentCp].ok += n; // manual additions are recorded as confirmed-ok stock
+  input.value = "";
+  toggleAddProduct();
+  render(currentCp);
+}
+
+/* -------- defect logs modal -------- */
+function openDefectLogs(){
+  const d = DATA[currentCp];
+  const r = d.stats.review, n = d.stats.ng;
+  document.getElementById('defectLogsBody').innerHTML = `
+    <div class="log-block">
+      <div class="lb-head">Review queue — ${d.title}</div>
+      <div class="lb-stats">
+        <div><span class="n">${r.total}</span><span class="l">Inspected</span></div>
+        <div class="approved"><span class="n">${r.approved}</span><span class="l">Approved</span></div>
+        <div class="rejected"><span class="n">${r.rejected}</span><span class="l">Rejected</span></div>
+      </div>
+    </div>
+    <div class="log-block">
+      <div class="lb-head">Not okay queue — ${d.title}</div>
+      <div class="lb-stats">
+        <div><span class="n">${n.total}</span><span class="l">Inspected</span></div>
+        <div class="approved"><span class="n">${n.approved}</span><span class="l">Approved</span></div>
+        <div class="rejected"><span class="n">${n.rejected}</span><span class="l">Rejected</span></div>
+      </div>
+    </div>`;
+  document.getElementById('defectLogsModal').classList.add('open');
+}
+function closeDefectLogs(){
+  document.getElementById('defectLogsModal').classList.remove('open');
+}
+document.getElementById('defectLogsModal').addEventListener('click', (e)=>{
+  if(e.target.id === 'defectLogsModal') closeDefectLogs();
+});
+document.addEventListener('click', (e)=>{
+  const wrap = document.querySelector('.addproduct-wrap');
+  if(wrap && !wrap.contains(e.target)) document.getElementById('addProductPop').classList.remove('open');
+});
+
+render('cp1');
+
+/* =======================================================================
+   LIVE INSPECTION — talks to the Python model service (backend/server.py)
+   ======================================================================= */
+const API = (location.protocol === 'file:' ? 'http://127.0.0.1:8000' : '') + '/api';
+
+const CLS = {"OK":"ok", "REVIEW":"review", "NOT OKAY":"ng"};
+const session = [];
+
+function setApiStatus(up, msg){
+  const dot = document.getElementById('apiDot');
+  dot.className = 'api-dot ' + (up ? 'up' : 'down');
+  document.getElementById('apiMsg').textContent = msg;
+  document.getElementById('apiUrl').textContent = API;
+}
+
+async function refreshParts(){
+  const sel = document.getElementById('inspPart');
+  try{
+    const res = await fetch(API + '/parts');
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    const {parts} = await res.json();
+    if(!parts.length){
+      sel.innerHTML = '<option value="">no trained parts</option>';
+      setApiStatus(false, 'Service up, but no model trained yet — run backend/train.py');
+      return;
+    }
+    const prev = sel.value;
+    sel.innerHTML = parts.map(p => `<option value="${p.id}">${p.id}</option>`).join('');
+    if(parts.some(p => p.id === prev)) sel.value = prev;
+    window.__parts = parts;
+    showModelInfo();
+    setApiStatus(true, `Inspection service online · ${parts.length} part model${parts.length>1?'s':''} loaded`);
+  }catch(e){
+    sel.innerHTML = '<option value="">unavailable</option>';
+    setApiStatus(false, 'Inspection service offline — start it with: uvicorn server:app --port 8000');
+  }
+}
+
+function showModelInfo(){
+  const id = document.getElementById('inspPart').value;
+  const p = (window.__parts || []).find(x => x.id === id);
+  const box = document.getElementById('modelInfo');
+  if(!p){ box.textContent = 'Select a part to see its trained reference set.'; return; }
+  box.innerHTML = `
+    <b>${p.id}</b><br>
+    Golden images: <b>${p.n_master ?? '—'}</b><br>
+    Trained: ${p.trained ?? '—'}<br>
+    Sensitivity: ${p.sensitivity ?? '—'} <span style="color:#9a9a9a">(lower = stricter)</span><br><br>
+    Retrain after adding images:<br>
+    <code>python train.py --part ${p.id} --images ../data/master/${p.id}</code>`;
+}
+
+async function inspectFile(file){
+  const part = document.getElementById('inspPart').value;
+  if(!part){ setApiStatus(false, 'No part model selected — train one first.'); return; }
+
+  setApiStatus(true, `Inspecting ${file.name}…`);
+  const fd = new FormData();
+  fd.append('part', part);
+  fd.append('file', file);
+  try{
+    const res = await fetch(API + '/inspect', {method:'POST', body:fd});
+    if(!res.ok) throw new Error((await res.json()).detail || ('HTTP ' + res.status));
+    renderVerdict(await res.json());
+  }catch(e){
+    setApiStatus(false, 'Inspection failed: ' + e.message);
+  }
+}
+
+/* The box is in fractions of the photo, so it lands correctly whatever size the
+   image renders at. It only makes sense over the photo -- the heat map is drawn
+   on the straightened crop, which is a different frame. */
+function showShot(which){
+  const r = window.__shot;
+  if(!r) return;
+  document.getElementById('tabPhoto').classList.toggle('on', which === 'photo');
+  document.getElementById('tabHeat').classList.toggle('on', which === 'heat');
+  document.getElementById('verdictShot').src = which === 'heat' ? r.heatmap : (r.image || r.heatmap);
+
+  const el = document.getElementById('verdictBox');
+  const b = r.defect_box;
+  if(which !== 'photo' || !b){ el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  el.style.left   = (b[0] * 100) + '%';
+  el.style.top    = (b[1] * 100) + '%';
+  el.style.width  = (b[2] * 100) + '%';
+  el.style.height = (b[3] * 100) + '%';
+}
+
+function renderVerdict(r){
+  const cls = CLS[r.verdict];
+  document.getElementById('verdictPanel').style.display = 'block';
+  document.getElementById('verdictSerial').textContent = r.serial;
+  window.__shot = r;
+  showShot(document.getElementById('tabHeat').classList.contains('on') ? 'heat' : 'photo');
+  document.getElementById('verdictBadge').className = 'verdict-badge ' + cls;
+  document.getElementById('verdictText').textContent = r.verdict;
+  document.getElementById('verdictConf').textContent = r.confidence.toFixed(2);
+  document.getElementById('verdictBar').style.width = (r.confidence * 100) + '%';
+  document.getElementById('verdictWhy').textContent = r.reason;
+  const outline = r.outline_confidence === null || r.outline_confidence === undefined
+    ? 'n/a' : r.outline_confidence.toFixed(2);
+  document.getElementById('verdictFacts').innerHTML =
+    `<span>part <b>${r.part}</b></span>` +
+    `<span>surface <b>${(r.texture_confidence ?? 0).toFixed(2)}</b></span>` +
+    `<span>outline <b>${outline}</b></span>` +
+    (r.failed ? `<span>failed on <b>${r.failed}</b></span>` : '') +
+    `<span>latency <b>${r.latency_ms} ms</b></span>` +
+    `<span>file <b>${r.filename}</b></span>`;
+
+  session.unshift(r);
+  document.getElementById('sessCount').textContent = session.length + ' scanned';
+  document.getElementById('sessBody').innerHTML = session.slice(0, 12).map(x => `
+    <tr class="main-row">
+      <td><div class="serial">${x.serial}</div>
+          <div style="font-size:11px;color:var(--sub);margin-top:3px">${x.confidence.toFixed(2)}</div></td>
+      <td><span class="status ${CLS[x.verdict]}"><span class="sw"></span> ${x.verdict}</span></td>
+    </tr>`).join('');
+
+  feedIntoLine(r);
+  setApiStatus(true, `Last scan: ${r.verdict} · ${r.confidence.toFixed(2)} confidence · ${r.latency_ms} ms`);
+}
+
+/* a real scan lands in the current checkpoint's counters and queues, so the
+   Overview reflects live inspections rather than only the seeded demo rows */
+function feedIntoLine(r){
+  const d = DATA[currentCp];
+  const result = r.verdict === 'OK' ? 'ok' : (r.verdict === 'REVIEW' ? 'review' : 'ng');
+  d.inspected++;
+  if(result === 'ok') d.ok++;
+  if(result === 'ng') d.ng++;
+  d.parts.unshift({serial:r.serial, conf:r.confidence, result, reason:r.reason, img:true});
+  d.parts = d.parts.slice(0, 12);
+  if(result === 'review'){
+    d.queue.unshift({serial:r.serial, meta:r.reason, wait:'0s', conf:r.confidence, reason:r.reason, img:true});
+    d.stats.review.total++;
+  }else if(result === 'ng'){
+    d.ngQueue.unshift({serial:r.serial, meta:r.reason, wait:'0s', conf:r.confidence, reason:r.reason, img:true});
+    d.stats.ng.total++;
+  }
+  render(currentCp);
+}
+
+/* -------- wiring -------- */
+document.getElementById('inspPart').addEventListener('change', showModelInfo);
+document.getElementById('inspFile').addEventListener('change', e => {
+  if(e.target.files[0]) inspectFile(e.target.files[0]);
+  e.target.value = '';
+});
+const dz = document.getElementById('dropZone');
+['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => {
+  e.preventDefault(); dz.classList.add('hot');
+}));
+['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => {
+  e.preventDefault(); dz.classList.remove('hot');
+}));
+dz.addEventListener('drop', e => {
+  const f = e.dataTransfer.files[0];
+  if(f) inspectFile(f);
+});
+
+refreshParts();
+</script>
+
+</body>
+</html>
