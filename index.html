@@ -59,6 +59,13 @@
   }
   .selectbar .grp{display:flex;flex-direction:column;gap:4px;}
   .selectbar label{font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--sub);}
+  /* the part is not chosen, it is reported -- same box as a select so the row
+     still lines up, minus the caret and the affordance to click it */
+  .selectbar .static-field{
+    font-size:12.5px;font-weight:600;
+    border:1px solid var(--line-strong);background:#fff;color:var(--ink);
+    padding:8px 12px;border-radius:4px;min-width:150px;
+  }
   select{
     font-family:inherit;font-size:12.5px;
     border:1px solid var(--line-strong);background:#fff;color:var(--ink);
@@ -80,7 +87,8 @@
   .addproduct-pop input{width:100%;font-family:inherit;font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:4px;margin-bottom:10px;}
   .addproduct-pop .row{display:flex;gap:8px;}
 
-  .content{padding:24px 28px 40px;flex:1;}
+  .content{padding:24px 28px 40px;flex:1;display:none;}
+  #view-overview{display:block;}
 
   /* KPI row */
   .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px;}
@@ -103,26 +111,11 @@
   .panel-head .headright{display:flex;align-items:center;gap:10px;}
   .panel-head .link{font-size:12px;color:var(--sub);cursor:pointer;}
   .panel-head .count{font-size:12px;color:var(--sub);}
-  .logs-btn{
-    font-family:inherit;font-size:11.5px;font-weight:600;padding:6px 11px;border-radius:4px;
-    border:1px solid var(--line-strong);background:#fff;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
-  }
-  .logs-btn:hover{background:var(--hover);}
-  .logs-btn svg{width:13px;height:13px;}
-
-  /* review / not-okay queue */
-  .queue-item{display:flex;justify-content:space-between;align-items:center;padding:13px 18px;border-bottom:1px solid var(--line);gap:12px;}
-  .queue-item:last-child{border-bottom:none;}
-  .queue-item .info .top{font-size:12.5px;font-weight:700;}
-  .queue-item .info .meta{font-size:11.5px;color:var(--sub);margin-top:3px;}
-  .queue-item .wait{font-size:11px;color:var(--sub);margin-right:14px;white-space:nowrap;}
-  .queue-actions{display:flex;gap:6px;align-items:center;flex-shrink:0;}
   .mini-btn{font-family:inherit;font-size:11px;padding:6px 12px;border-radius:4px;border:1px solid var(--line-strong);background:#fff;cursor:pointer;}
   .mini-btn.dark{background:var(--ink);color:#fff;}
   .mini-btn.approve{border-color:var(--ok);color:var(--ok);}
   .mini-btn.approve.dark{background:var(--ok);color:#fff;border-color:var(--ok);}
   .mini-btn.reject{border-color:var(--ng);color:var(--ng);}
-  .empty-row{padding:16px 18px;font-size:12px;color:var(--sub);}
 
   /* live queue table */
   table{width:100%;border-collapse:collapse;}
@@ -140,6 +133,22 @@
   .status.ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok);}
   .status.ng{background:var(--ng-bg);color:var(--ng);border-color:var(--ng);}
   .status.review{background:var(--review-bg);color:var(--review);border-color:var(--review);}
+
+  .detail-conf .conf-fill.ok{background:var(--ok);}
+  .detail-conf .conf-fill.review{background:var(--review);}
+  .detail-conf .conf-fill.ng{background:var(--ng);}
+  .serial-stamp{font-size:10.5px;color:var(--sub);margin-top:3px;font-variant-numeric:tabular-nums;}
+
+  .wait{
+    display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--review);
+    font-variant-numeric:tabular-nums;white-space:nowrap;
+  }
+  .wait .dot{width:6px;height:6px;border-radius:50%;background:var(--review);animation:pulse 1.4s infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  .act{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+  .decided{font-size:11.5px;color:var(--sub);white-space:nowrap;}
+  .decided b{font-weight:700;}
+  .decided.acc b{color:var(--ok);} .decided.rej b{color:var(--ng);}
 
   .more-btn{
     width:26px;height:26px;border-radius:5px;border:1px solid var(--line-strong);background:#fff;cursor:pointer;
@@ -169,19 +178,200 @@
   .thumb .zone{position:absolute;border:1.5px dashed var(--ink);border-radius:2px;}
   .thumb-dash{width:52px;text-align:center;color:var(--sub);font-size:13px;}
 
-  /* settings / system health */
-  .health-row{display:flex;justify-content:space-between;align-items:center;padding:13px 18px;border-bottom:1px solid var(--line);font-size:12.5px;}
-  .health-row:last-child{border-bottom:none;}
-  .health-row .name{font-weight:600;}
-  .health-row .stat{display:flex;align-items:center;gap:7px;color:var(--sub);font-size:11.5px;}
-  .health-dot{width:7px;height:7px;border-radius:50%;background:var(--ink);}
-  .health-dot.warn{background:#fff;border:1.5px solid var(--ink);}
 
   .hist-icon{width:16px;height:16px;flex-shrink:0;}
 
 
-  #view-settings{display:none;}
-  #view-inspect{display:none;}
+
+  /* ---- history: controls, chart, tables ---- */
+  .hist-bar{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:16px;}
+  .hist-bar .grp{display:flex;flex-direction:column;gap:4px;}
+  .hist-bar label{font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--sub);}
+  .hist-bar .info-btn{
+    margin-left:auto;align-self:center;width:26px;height:26px;border-radius:50%;
+    border:1px solid var(--line-strong);background:#fff;color:var(--ink);cursor:pointer;
+    font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:13px;
+    font-weight:700;line-height:1;padding:0;flex-shrink:0;
+  }
+  .hist-bar .info-btn:hover{background:var(--ink);color:#fff;}
+  .info-body h4{margin:16px 0 6px;font-size:12px;letter-spacing:.03em;text-transform:uppercase;color:var(--sub);}
+  .info-body h4:first-child{margin-top:0;}
+  .info-body p{margin:0 0 8px;font-size:12.5px;line-height:1.65;}
+  .info-body ul{margin:0;padding-left:16px;font-size:12.5px;line-height:1.65;}
+  .info-body li{margin-bottom:5px;}
+  .info-body li:last-child{margin-bottom:0;}
+  .info-body b{font-weight:700;}
+
+  .hist-bar .custom{display:none;gap:8px;align-items:flex-end;}
+  .hist-bar .custom.on{display:flex;}
+  .hist-bar input[type=date]{
+    font-family:inherit;font-size:12.5px;border:1px solid var(--line-strong);
+    background:#fff;color:var(--ink);padding:7px 10px;border-radius:4px;
+  }
+
+  /* Chart fills are their own tokens: the badge colours are tuned for text on a
+     tinted chip, and as adjacent stacked fills --review and --ng are barely
+     separable (deuteranopia dE 1.6). These three are validated as fills. */
+  :root{ --fill-ok:#178a4c; --fill-review:#e8940c; --fill-ng:#b3261e; }
+
+  .chart-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:16px 18px 0;flex-wrap:wrap;}
+  .chart-total{font-size:22px;font-weight:700;line-height:1.1;}
+  .chart-total small{display:block;font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--sub);margin-top:4px;}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;}
+  .legend-item{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--sub);}
+  .legend-sw{width:10px;height:10px;border-radius:2px;flex-shrink:0;}
+  .legend-item b{color:var(--ink);font-weight:700;}
+
+  /* chart type switch */
+  .chart-tools{display:flex;gap:4px;align-items:center;}
+  .icon-btn{
+    width:30px;height:30px;border-radius:4px;border:1px solid var(--line);background:#fff;
+    cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;color:var(--sub);
+  }
+  .icon-btn:hover{background:var(--hover);color:var(--ink);}
+  .icon-btn.on{background:var(--ink);border-color:var(--ink);color:#fff;}
+  .icon-btn svg{width:15px;height:15px;display:block;}
+
+  /* Column rules: these tables are dense numeric grids, and without them the
+     eye loses which number belongs to which column. */
+  table.grid th, table.grid td{border-right:1px solid var(--line);}
+  table.grid th:last-child, table.grid td:last-child{border-right:none;}
+  table.grid td{padding:10px 14px;}
+  table.grid th{padding:9px 14px;}
+
+  /* pager */
+  .pager{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:10px 18px;border-top:1px solid var(--line);font-size:11.5px;color:var(--sub);
+  }
+  .pager .pg-btns{display:flex;gap:6px;}
+  .pager button{
+    font-family:inherit;font-size:11.5px;padding:5px 11px;border-radius:4px;
+    border:1px solid var(--line-strong);background:#fff;cursor:pointer;color:var(--ink);
+  }
+  .pager button:hover:not(:disabled){background:var(--hover);}
+  .pager button:disabled{opacity:.35;cursor:default;border-color:var(--line);}
+
+  .chart-wrap{position:relative;padding:8px 8px 4px;}
+  .chart-wrap svg{display:block;width:100%;}
+  .chart-empty{padding:34px 18px;text-align:center;color:var(--sub);font-size:12px;}
+  .col-hit{fill:transparent;cursor:pointer;}
+  .col-marks{transition:opacity .1s;}
+  .col-marks.dim{opacity:.45;}
+
+  .chart-tip{
+    position:absolute;pointer-events:none;opacity:0;transition:opacity .1s;
+    background:var(--ink);color:#fff;border-radius:5px;padding:9px 11px;
+    font-size:11.5px;line-height:1.5;min-width:150px;z-index:5;
+    box-shadow:0 5px 16px rgba(0,0,0,.22);
+  }
+  .chart-tip.on{opacity:1;}
+  .chart-tip .t-head{font-weight:700;margin-bottom:6px;font-size:12px;}
+  .chart-tip .t-head span{font-weight:400;color:#c9c9c9;}
+  .chart-tip .t-row{display:flex;align-items:center;gap:7px;margin-top:3px;opacity:.72;}
+  .chart-tip .t-row.hot{opacity:1;}
+  .chart-tip .t-sw{width:8px;height:8px;border-radius:2px;flex-shrink:0;}
+  .chart-tip .t-lbl{flex:1;}
+  .chart-tip .t-val{font-weight:700;}
+  .chart-tip .t-pct{color:#c9c9c9;min-width:44px;text-align:right;}
+
+  /* line filter chips */
+  .chips{display:flex;gap:7px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line);}
+  .chip{
+    font-family:inherit;font-size:11.5px;padding:6px 13px;border-radius:16px;cursor:pointer;
+    border:1px solid var(--line);background:#fff;color:var(--sub);
+  }
+  .chip:hover{background:var(--hover);}
+  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink);}
+
+  .num{font-variant-numeric:tabular-nums;}
+
+  /* Status columns carry their colour. A tinted cell plus a coloured figure
+     reads at a glance across a dense grid; the column header keeps the label
+     so the meaning never rests on colour alone. */
+  td.cell-ok{background:var(--ok-bg);}
+  td.cell-review{background:var(--review-bg);}
+  td.cell-ng{background:var(--ng-bg);}
+  td.cell-ok .v{color:var(--ok);font-weight:700;}
+  td.cell-review .v{color:var(--review);font-weight:700;}
+  td.cell-ng .v{color:var(--ng);font-weight:700;}
+  td.cell-ok .pct{color:var(--ok);opacity:.72;}
+  td.cell-review .pct{color:var(--review);opacity:.72;}
+  td.cell-ng .pct{color:var(--ng);opacity:.72;}
+  th .hsw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle;}
+  tbody tr.main-row:hover td.cell-ok,
+  tbody tr.main-row:hover td.cell-review,
+  tbody tr.main-row:hover td.cell-ng{filter:brightness(.97);}
+
+  /* verdict filter chips wear their verdict's colour when active */
+  .chip.c-ok.on{background:var(--ok);border-color:var(--ok);color:#fff;}
+  .chip.c-review.on{background:var(--review);border-color:var(--review);color:#fff;}
+  .chip.c-ng.on{background:var(--ng);border-color:var(--ng);color:#fff;}
+  .chip .cdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle;}
+
+  .tile.t-ok{background:var(--ok-bg);border-color:var(--ok);}
+  .tile.t-review{background:var(--review-bg);border-color:var(--review);}
+  .tile.t-ng{background:var(--ng-bg);border-color:var(--ng);}
+  .tile.t-ok .n{color:var(--ok);} .tile.t-review .n{color:var(--review);} .tile.t-ng .n{color:var(--ng);}
+  .tile.t-ok .l, .tile.t-review .l, .tile.t-ng .l{color:inherit;opacity:.8;}
+  .pct{color:var(--sub);font-size:11px;margin-left:4px;}
+  .linelink{
+    font-weight:700;text-decoration:underline;text-underline-offset:2px;
+    cursor:pointer;color:var(--ink);background:none;border:none;font-family:inherit;
+    font-size:12.8px;padding:0;
+  }
+  .linelink:hover{color:var(--sub);}
+  tbody tr.sub-row td{background:#fafafa;font-weight:700;}
+  tbody td.cont{color:var(--sub);font-style:italic;}
+  .when{font-size:11.5px;line-height:1.5;}
+  .when b{font-weight:600;}
+  .when span{color:var(--sub);}
+
+  /* line detail */
+  .backlink{
+    background:none;border:none;font-family:inherit;font-size:12px;color:var(--sub);
+    cursor:pointer;padding:0;margin-bottom:14px;
+  }
+  .backlink:hover{color:var(--ink);}
+  .tiles{display:flex;gap:12px;flex-wrap:wrap;padding:16px 18px;}
+  .tile{flex:1;min-width:120px;border:1px solid var(--line);border-radius:5px;padding:12px 14px;}
+  .tile .n{font-size:20px;font-weight:700;line-height:1.15;}
+  .tile .l{font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--sub);margin-top:4px;display:flex;align-items:center;gap:6px;}
+  .tile .l .sw{width:8px;height:8px;border-radius:2px;}
+  .log-time{font-size:11.5px;color:var(--sub);white-space:nowrap;font-variant-numeric:tabular-nums;}
+  tr.event-row td{background:#fafafa;font-size:11.5px;color:var(--review);font-weight:600;}
+
+
+  /* one row per line in Modify: which product that line is currently
+     inspecting, and which trained model it is being scored against */
+  .line-row{
+    display:flex;align-items:center;gap:14px;
+    padding:13px 18px;border-bottom:1px solid var(--line);font-size:12.5px;
+  }
+  .line-row:last-child{border-bottom:none;}
+  .line-row .name{font-weight:600;min-width:70px;}
+  .line-row .meta{flex:1;color:var(--sub);font-size:11.5px;}
+  .line-row .meta.warn{color:var(--ng);}
+  .line-row select{min-width:190px;}
+
+  /* the Modify note: short, red, and always open -- it is the one thing on the
+     view that can go wrong quietly, so it does not get hidden behind a toggle */
+  .careful-tag{color:var(--ng);font-weight:700;}
+  .careful-note{
+    padding:12px 18px 14px;color:var(--ng);font-size:11px;line-height:1.65;
+  }
+  .careful-note ul{margin:0;padding-left:15px;}
+  .careful-note li{margin-bottom:3px;}
+  .careful-note li:last-child{margin-bottom:0;}
+
+  .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;}
+  .swap{display:flex;align-items:center;gap:12px;margin:14px 0 4px;font-size:13px;}
+  .swap b{font-weight:700;}
+  .swap .arrow{color:var(--sub);}
+  .modal-warn{
+    margin-top:14px;padding:10px 12px;border-radius:4px;font-size:11.5px;line-height:1.6;
+    border:1px solid var(--ng);color:var(--ng);
+  }
 
   /* ---------------- live inspection ---------------- */
   .insp-grid{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:start;}
@@ -245,16 +435,6 @@
   .modal-head h3{margin:0;font-size:15px;}
   .modal-close{border:none;background:none;font-size:18px;cursor:pointer;color:var(--sub);line-height:1;}
   .modal-body{padding:18px 20px;}
-  .log-block{border:1px solid var(--line);border-radius:6px;margin-bottom:14px;overflow:hidden;}
-  .log-block:last-child{margin-bottom:0;}
-  .log-block .lb-head{padding:10px 14px;background:#fafafa;border-bottom:1px solid var(--line);font-weight:700;font-size:12.5px;}
-  .log-block .lb-stats{display:grid;grid-template-columns:repeat(3,1fr);}
-  .log-block .lb-stats div{padding:12px 14px;text-align:center;border-right:1px solid var(--line);}
-  .log-block .lb-stats div:last-child{border-right:none;}
-  .log-block .lb-stats .n{font-size:18px;font-weight:700;display:block;}
-  .log-block .lb-stats .l{font-size:10.5px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em;margin-top:4px;}
-  .log-block .lb-stats .approved .n{color:var(--ok);}
-  .log-block .lb-stats .rejected .n{color:var(--ng);}
 
   @media (max-width:1100px){
     .kpis{grid-template-columns:1fr 1fr;}
@@ -280,18 +460,16 @@
     <div class="nav-group">
       <div class="nav-label">Monitor</div>
       <div class="nav-item active" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Overview</div>
-      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Live line</div>
       <div class="nav-item" onclick="showNav(this,'inspect')"><span class="nav-dot"></span> Live inspection</div>
     </div>
     <div class="nav-group">
       <div class="nav-label">Records</div>
-      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Findings</div>
-      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Traceability</div>
-      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Defect log</div>
+      <div class="nav-item" onclick="showNav(this,'history')"><span class="nav-dot"></span> History</div>
+      <div class="nav-item" onclick="showNav(this,'defects')"><span class="nav-dot"></span> Defect log</div>
     </div>
     <div class="nav-group">
       <div class="nav-label">System</div>
-      <div class="nav-item" onclick="showNav(this,'overview')"><span class="nav-dot"></span> Model versions</div>
+      <div class="nav-item" onclick="showNav(this,'modify')"><span class="nav-dot"></span> Modify</div>
       <div class="nav-item" onclick="showNav(this,'settings')"><span class="nav-dot"></span> Settings</div>
     </div>
 
@@ -316,25 +494,26 @@
           <option value="fg">FG Trolley Transfer</option>
         </select>
       </div>
-      <div class="grp">
+      <div class="grp" id="lineGrp">
         <label>Line</label>
         <select id="lineSelect" onchange="onLineChange()">
           <option>Line 1</option><option>Line 2</option><option>Line 3</option><option>Line 4</option>
         </select>
       </div>
-      <div class="grp">
-        <!-- the part follows the line: each line runs one part, so picking it
-             separately could only ever disagree with the line -->
+      <div class="grp" id="partGrp">
+        <!-- the part follows the line: each line runs one part, so there is
+             nothing to pick here -- it is shown, not selected -->
         <label>Part</label>
-        <select id="partSelect"></select>
+        <div class="static-field" id="partName"></div>
       </div>
-      <div class="grp">
+      <!-- Date and Add products report on a shift's output; Modify configures the
+           lines themselves, so showNav() hides both there -->
+      <div class="grp" id="dateGrp">
         <label>Date</label>
         <select><option>Today · Sep 3</option><option>Yesterday</option><option>Last 7 days</option></select>
       </div>
 
-      <div class="addproduct-wrap">
-        <button class="addproduct-btn" onclick="toggleAddProduct()">+ Add products</button>
+      <div class="addproduct-wrap" id="addProductWrap">
         <div class="addproduct-pop" id="addProductPop">
           <label>Number of products</label>
           <input type="number" min="1" id="addProductInput" placeholder="e.g. 50">
@@ -370,26 +549,6 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2>Review queue <span class="count" id="queueCount">3 pending</span></h2>
-          <div class="headright">
-            <button class="logs-btn" onclick="openDefectLogs()">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
-              Defect logs
-            </button>
-          </div>
-        </div>
-        <div id="queueList"></div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Not okay queue <span class="count" id="ngQueueCount">1 pending</span></h2>
-        </div>
-        <div id="ngQueueList"></div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
           <h2>
             <svg class="hist-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 3"/>
@@ -400,7 +559,7 @@
         </div>
         <table>
           <thead>
-            <tr><th>Serial</th><th>Result</th><th></th></tr>
+            <tr><th>Serial</th><th>Verdict</th><th>Action</th><th></th></tr>
           </thead>
           <tbody id="partsBody"></tbody>
         </table>
@@ -482,14 +641,261 @@
     </div>
 
     <!-- ================= SETTINGS ================= -->
+    <div class="content" id="view-modify">
+      <div class="panel">
+        <div class="panel-head"><h2>How this works <span class="careful-tag">(Be careful)</span></h2></div>
+        <div class="careful-note">
+          <ul>
+            <li>A line's product decides which trained model its photos are scored against.
+              A change takes effect on the next scan — no restart, no retrain.</li>
+            <li><b>Match the product to what is physically on the line.</b> The model does
+              not recognise the part; it only measures distance from its reference set.
+              Point a line at the wrong product and good parts read as defective, or a
+              defective one quietly passes.</li>
+            <li>Change at a <b>changeover, not mid-batch</b> — parts already scanned stay
+              logged against the product that was set at the time.</li>
+            <li>A product with <b>no trained model</b> cannot inspect anything until one
+              is trained.</li>
+            <li>Assignments are per browser; other operator stations keep their own.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Line products</h2>
+          <span class="count">what each line is inspecting right now</span>
+        </div>
+        <div id="lineProductRows"></div>
+      </div>
+    </div>
+
+    <div class="content" id="view-history">
+      <div class="hist-bar">
+        <div class="grp">
+          <label>Checkpoint</label>
+          <select id="histCp" onchange="renderHistory()">
+            <option value="cp1">Checkpoint 1 — Pre-Stitch Component</option>
+            <option value="cp2">Checkpoint 2 — End of Line Assembly</option>
+            <option value="fg">FG Trolley Transfer</option>
+          </select>
+        </div>
+        <div class="grp">
+          <label>Date</label>
+          <select id="histRange" onchange="onRangeChange()">
+            <option value="today">Today</option>
+            <option value="week" selected>This week</option>
+            <option value="month">This month</option>
+            <option value="custom">Custom…</option>
+          </select>
+        </div>
+        <div class="custom" id="histCustom">
+          <div class="grp">
+            <label>From</label>
+            <input type="date" id="histFrom" onchange="renderHistory()">
+          </div>
+          <div class="grp">
+            <label>To</label>
+            <input type="date" id="histTo" onchange="renderHistory()">
+          </div>
+        </div>
+        <button class="info-btn" title="What is this section?" onclick="openInfo('history')">i</button>
+      </div>
+
+      <div class="panel">
+        <div class="chart-head">
+          <div class="chart-total" id="chartTotal">—<small id="chartRangeLbl">inspected</small></div>
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+            <div class="legend" id="chartLegend"></div>
+            <div class="chart-tools">
+              <button class="icon-btn" id="btnStacked" title="Stacked bars" onclick="setChartType('hist','stacked')">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <rect x="1.5" y="8" width="3.4" height="6.5"/><rect x="1.5" y="4" width="3.4" height="4"/>
+                  <rect x="6.3" y="6" width="3.4" height="8.5"/><rect x="6.3" y="2" width="3.4" height="4"/>
+                  <rect x="11.1" y="9.5" width="3.4" height="5"/><rect x="11.1" y="5.5" width="3.4" height="4"/>
+                </svg>
+              </button>
+              <button class="icon-btn" id="btnLine" title="Lines" onclick="setChartType('hist','line')">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1.5 11.5 5 7l3 2.6 5.5-6.6"/><path d="M1.5 14.5h13"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="chart-wrap" id="chartWrap">
+          <div id="chartSlot"></div>
+          <div class="chart-tip" id="chartTip"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Lines</h2>
+          <span class="count" id="lineTblCount"></span>
+        </div>
+        <div class="chips" id="lineChips"></div>
+        <table class="grid">
+          <thead>
+            <tr>
+              <th>Line</th><th>Product</th><th>Inspected</th>
+              <th><span class="hsw" style="background:var(--ok)"></span>OK</th>
+              <th><span class="hsw" style="background:var(--review)"></span>Review</th>
+              <th><span class="hsw" style="background:var(--ng)"></span>Not okay</th>
+              <th>Ran from &rarr; to</th>
+            </tr>
+          </thead>
+          <tbody id="lineTblBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="content" id="view-linedetail">
+      <button class="backlink" onclick="backToHistory()">&larr; Back to history</button>
+      <div class="panel">
+        <div class="panel-head">
+          <h2 id="ldTitle">Line</h2>
+          <span class="count" id="ldRange"></span>
+        </div>
+        <div class="tiles" id="ldTiles"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Product runs</h2><span class="count" id="ldRunsCount"></span></div>
+        <table class="grid">
+          <thead><tr><th>Product</th><th>Model</th><th>From &rarr; to</th><th>Inspected</th>
+            <th><span class="hsw" style="background:var(--ok)"></span>OK</th>
+            <th><span class="hsw" style="background:var(--review)"></span>Review</th>
+            <th><span class="hsw" style="background:var(--ng)"></span>Not okay</th></tr></thead>
+          <tbody id="ldRuns"></tbody>
+        </table>
+        <div class="pager" id="ldRunsPager"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Inspection log</h2>
+          <span class="count" id="ldLogCount"></span>
+        </div>
+        <div class="chips" id="ldVerdictChips"></div>
+        <table class="grid">
+          <thead><tr><th>Time</th><th>Serial</th><th>Product</th><th>Verdict</th><th>Confidence</th><th>Reason</th></tr></thead>
+          <tbody id="ldLog"></tbody>
+        </table>
+        <div class="pager" id="ldLogPager"></div>
+      </div>
+    </div>
+
+    <div class="content" id="view-defects">
+      <div class="hist-bar">
+        <div class="grp">
+          <label>Checkpoint</label>
+          <select id="defCp" onchange="renderDefects()">
+            <option value="cp1">Checkpoint 1 — Pre-Stitch Component</option>
+            <option value="cp2">Checkpoint 2 — End of Line Assembly</option>
+            <option value="fg">FG Trolley Transfer</option>
+          </select>
+        </div>
+        <div class="grp">
+          <label>Date</label>
+          <select id="defRange" onchange="onDefRangeChange()">
+            <option value="today">Today</option>
+            <option value="week" selected>This week</option>
+            <option value="month">This month</option>
+            <option value="custom">Custom…</option>
+          </select>
+        </div>
+        <div class="custom" id="defCustom">
+          <div class="grp"><label>From</label><input type="date" id="defFrom" onchange="renderDefects()"></div>
+          <div class="grp"><label>To</label><input type="date" id="defTo" onchange="renderDefects()"></div>
+        </div>
+        <div class="grp">
+          <label>Stage</label>
+          <select id="defStage" onchange="renderDefects()">
+            <option value="all">Review + Not okay</option>
+            <option value="review">Review only</option>
+            <option value="ng">Not okay only</option>
+          </select>
+        </div>
+        <button class="info-btn" title="What is this section?" onclick="openInfo('defects')">i</button>
+      </div>
+
+      <div class="panel">
+        <div class="chart-head">
+          <div class="chart-total" id="defTotal">—<small>flagged</small></div>
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+            <div class="legend" id="defLegend"></div>
+            <div class="chart-tools">
+              <button class="icon-btn" id="defBtnStacked" title="Stacked bars" onclick="setChartType('def','stacked')">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <rect x="1.5" y="8" width="3.4" height="6.5"/><rect x="1.5" y="4" width="3.4" height="4"/>
+                  <rect x="6.3" y="6" width="3.4" height="8.5"/><rect x="6.3" y="2" width="3.4" height="4"/>
+                  <rect x="11.1" y="9.5" width="3.4" height="5"/><rect x="11.1" y="5.5" width="3.4" height="4"/>
+                </svg>
+              </button>
+              <button class="icon-btn" id="defBtnLine" title="Lines" onclick="setChartType('def','line')">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1.5 11.5 5 7l3 2.6 5.5-6.6"/><path d="M1.5 14.5h13"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="chart-wrap" id="defWrap">
+          <div id="defSlot"></div>
+          <div class="chart-tip" id="defTip"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Flagged by line and product</h2>
+          <span class="count" id="defTblCount"></span>
+        </div>
+        <div class="chips" id="defChips"></div>
+        <table class="grid">
+          <thead id="defTblHead"></thead>
+          <tbody id="defTblBody"></tbody>
+        </table>
+        <div class="pager" id="defTblPager"></div>
+      </div>
+    </div>
+
+    <div class="content" id="view-defectdetail">
+      <button class="backlink" onclick="backToDefects()">&larr; Back to defect log</button>
+      <div class="panel">
+        <div class="panel-head">
+          <h2 id="ddTitle">Line</h2>
+          <span class="count" id="ddRange"></span>
+        </div>
+        <div class="tiles" id="ddTiles"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Flagged items</h2>
+          <span class="count" id="ddLogCount"></span>
+        </div>
+        <div class="chips" id="ddChips"></div>
+        <table class="grid">
+          <thead><tr><th>Time</th><th>Serial</th><th>Product</th><th>Stage</th><th>Disposition</th><th>Confidence</th><th>Reason</th></tr></thead>
+          <tbody id="ddLog"></tbody>
+        </table>
+        <div class="pager" id="ddLogPager"></div>
+      </div>
+    </div>
+
     <div class="content" id="view-settings">
       <div class="panel">
-        <div class="panel-head"><h2>System health</h2></div>
-        <div class="health-row"><span class="name">Camera — CP1</span><span class="stat"><span class="health-dot"></span>online</span></div>
-        <div class="health-row"><span class="name">Camera — CP2</span><span class="stat"><span class="health-dot"></span>online</span></div>
-        <div class="health-row"><span class="name">Barcode scanner</span><span class="stat"><span class="health-dot"></span>online</span></div>
-        <div class="health-row"><span class="name">Edge inference</span><span class="stat"><span class="health-dot warn"></span>412ms avg</span></div>
-        <div class="health-row"><span class="name">Database sync</span><span class="stat"><span class="health-dot"></span>current</span></div>
+        <div class="panel-head">
+          <h2>Cameras by checkpoint</h2>
+          <span class="count" id="camCount"></span>
+        </div>
+        <table class="grid">
+          <thead>
+            <tr><th>Checkpoint</th><th>Line</th><th>Camera</th><th>Address</th>
+                <th>Resolution</th><th>Last frame</th><th>Status</th></tr>
+          </thead>
+          <tbody id="camBody"></tbody>
+        </table>
       </div>
     </div>
 
@@ -497,14 +903,31 @@
 
 </div>
 
-<!-- ============ DEFECT LOGS MODAL ============ -->
-<div class="modal-overlay" id="defectLogsModal">
+<!-- ============ SECTION INFO ============ -->
+<div class="modal-overlay" id="infoModal">
   <div class="modal">
     <div class="modal-head">
-      <h3>Defect logs</h3>
-      <button class="modal-close" onclick="closeDefectLogs()">&times;</button>
+      <h3 id="infoTitle">About</h3>
+      <button class="modal-close" onclick="closeInfo()">&times;</button>
     </div>
-    <div class="modal-body" id="defectLogsBody"></div>
+    <div class="modal-body info-body" id="infoBody"></div>
+  </div>
+</div>
+
+<!-- ============ LINE PRODUCT CONFIRMATION ============ -->
+<div class="modal-overlay" id="lineProductModal">
+  <div class="modal" style="width:440px">
+    <div class="modal-head">
+      <h3>Change line product</h3>
+      <button class="modal-close" onclick="cancelLineProduct()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div id="lineProductBody"></div>
+      <div class="modal-actions">
+        <button class="mini-btn" onclick="cancelLineProduct()">Cancel</button>
+        <button class="mini-btn dark" onclick="confirmLineProduct()">Confirm change</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -586,45 +1009,72 @@ function renderThumb(hasImg){
   </div>`;
 }
 
-function renderQueue(list, kind){
-  if(!list.length) return `<div class="empty-row">No parts pending ${kind==='review' ? 'review' : 'disposition'} at this checkpoint.</div>`;
-  return list.map((q,i) => `
-    <div class="queue-item">
-      <div class="info">
-        <div class="top">${q.serial}</div>
-        <div class="meta">${q.meta}</div>
-      </div>
-      <div class="queue-actions">
-        <span class="wait">waiting ${q.wait}</span>
-        <button class="mini-btn ${kind==='review' ? 'approve dark' : 'dark'}" onclick="queueAction('${kind}', ${i}, 'approve')">${kind==='review' ? 'Approve' : 'Accept'}</button>
-        <button class="mini-btn reject" onclick="queueAction('${kind}', ${i}, 'reject')">Reject</button>
-      </div>
-    </div>`).join('');
+/* A part inspected OK needs no operator: it is accepted the moment the model
+   passes it. Anything flagged sits with a running clock until somebody approves
+   or rejects it -- the clock is the point, it is how long the line has been
+   waiting on a decision. */
+function fmtWait(ms){
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  if(h) return `${h}h ${String(m).padStart(2,'0')}m`;
+  if(m) return `${m}m ${String(s % 60).padStart(2,'0')}s`;
+  return `${s}s`;
+}
+const fmtClock = d => `${fmtDay(d)} · ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+function actionCell(p, i){
+  if(p.result === 'ok')
+    return `<span class="status ok"><span class="sw"></span>Accepted</span>`;
+  if(p.disp)
+    return `<span class="decided ${p.disp}">`
+         + `<b>${p.disp === 'acc' ? 'Approved' : 'Rejected'}</b> · waited ${fmtWait(p.decidedAt - p.at)}</span>`;
+  return `<span class="act">
+      <button class="mini-btn approve dark" onclick="decide(${i},'acc')">Approve</button>
+      <button class="mini-btn reject" onclick="decide(${i},'rej')">Reject</button>
+      <span class="wait" data-wait="${i}"><span class="dot"></span>${fmtWait(Date.now() - p.at)}</span>
+    </span>`;
 }
 
-function queueAction(kind, idx, action){
-  const d = DATA[currentCp];
-  const list = kind === 'review' ? d.queue : d.ngQueue;
-  const stats = kind === 'review' ? d.stats.review : d.stats.ng;
-  list.splice(idx, 1);
-  if(action === 'approve') stats.approved++; else stats.rejected++;
-  render(currentCp);
+function decide(i, how){
+  const d = DATA[currentCp], p = d.parts[i];
+  if(!p || p.result === 'ok' || p.disp) return;
+  p.disp = how;
+  p.decidedAt = new Date();
+  // keep the checkpoint's disposition counters in step with the decision
+  const bucket = p.result === 'ng' ? d.stats.ng : d.stats.review;
+  bucket[how === 'acc' ? 'approved' : 'rejected']++;
+  const cell = document.getElementById('act-' + i);
+  if(cell) cell.innerHTML = actionCell(p, i);
 }
+
+/* Only the clocks are repainted, so a detail row the operator has open stays
+   open while the seconds tick. */
+setInterval(() => {
+  const parts = (DATA[currentCp] || {}).parts || [];
+  document.querySelectorAll('[data-wait]').forEach(el => {
+    const p = parts[+el.dataset.wait];
+    if(p && !p.disp) el.innerHTML = `<span class="dot"></span>${fmtWait(Date.now() - p.at)}`;
+  });
+}, 1000);
 
 function renderLiveQueue(parts){
   return parts.map((p,i) => `
     <tr class="main-row">
-      <td><div class="serial">${p.serial}</div></td>
+      <td>
+        <div class="serial">${p.serial}</div>
+        <div class="serial-stamp">${fmtClock(p.at)}</div>
+      </td>
       <td><span class="status ${p.result}"><span class="sw"></span> ${statusLabel(p.result)}</span></td>
+      <td id="act-${i}">${actionCell(p, i)}</td>
       <td style="text-align:right;"><button class="more-btn" id="more-${i}" onclick="toggleDetail(${i})">&#8943;</button></td>
     </tr>
     <tr class="detail-row" id="detail-${i}">
-      <td colspan="3">
+      <td colspan="4">
         <div class="inner">
           ${renderThumb(p.img)}
           <div class="detail-conf">
             <div class="num">${p.conf.toFixed(2)}</div>
-            <div class="conf-bar"><div class="conf-fill" style="width:${p.conf*100}%"></div></div>
+            <div class="conf-bar"><div class="conf-fill ${p.result}" style="width:${p.conf*100}%"></div></div>
           </div>
           <div class="detail-reason">
             ${p.result === 'ok' ? '<span class="none">No issues found.</span>' : p.reason}
@@ -657,11 +1107,7 @@ function render(cpKey){
   document.getElementById('kpiReviewNum').textContent = d.queue.length;
   document.getElementById('kpiReviewPct').textContent = reviewPct + "%";
 
-  document.getElementById('queueCount').textContent = d.queue.length + " pending";
-  document.getElementById('queueList').innerHTML = renderQueue(d.queue, 'review');
 
-  document.getElementById('ngQueueCount').textContent = d.ngQueue.length + " pending";
-  document.getElementById('ngQueueList').innerHTML = renderQueue(d.ngQueue, 'ng');
 
   document.getElementById('partsBody').innerHTML = renderLiveQueue(d.parts);
 }
@@ -683,13 +1129,75 @@ const LINES = {
   'Line 4': {part: 'Headrest',     model: null},
 };
 
+/* Every product the plant runs, whether or not it has a model yet. A line can be
+   pointed at any of these from Modify; one without a `model` is declarable but
+   not inspectable, and the UI says so rather than silently scoring against the
+   product the line was running before. */
+const PRODUCTS = [
+  {name: 'Black Sponge', model: 'Black-sponge-good'},
+  {name: 'Airbag',       model: 'Airbag'},
+  {name: 'Seat Cover',   model: null},
+  {name: 'Headrest',     model: null},
+];
+
+const productKey = p => p.model || ('name:' + p.name);
+
+/* PRODUCTS plus anything trained since this file was written -- a model that
+   exists on disk is a product the operator can select, even if nobody added it
+   to the list above. */
+function productCatalogue(){
+  const known = new Set(PRODUCTS.map(p => p.model).filter(Boolean));
+  const extra = (window.__parts || [])
+    .filter(p => !known.has(p.id))
+    .map(p => ({name: p.id, model: p.id}));
+  return PRODUCTS.concat(extra);
+}
+
+/* Line assignments are set once per changeover and must survive a browser
+   reload: coming back up on the previous shift's product would score parts
+   against the wrong reference without anyone touching a control. */
+const LINE_STORE = 'lineInspection.lineProducts';
+
+function saveLineProducts(){
+  try{
+    const map = {};
+    Object.keys(LINES).forEach(l => map[l] = productKey({name: LINES[l].part, model: LINES[l].model}));
+    localStorage.setItem(LINE_STORE, JSON.stringify(map));
+  }catch(e){ /* private mode: assignments just don't persist */ }
+}
+
+/* Read once at startup, then drained: an entry naming a model that is not in
+   PRODUCTS cannot be resolved until /api/parts answers, so applyStoredLines()
+   runs again after that. Each entry is applied at most once and dropped, so a
+   later call can never undo a change the operator made in this session. */
+let storedLines = null;
+
+function loadLineProducts(){
+  try{ storedLines = JSON.parse(localStorage.getItem(LINE_STORE) || 'null'); }
+  catch(e){ storedLines = null; }
+  applyStoredLines();
+}
+
+function applyStoredLines(){
+  if(!storedLines) return;
+  const cat = productCatalogue();
+  Object.keys(storedLines).forEach(l => {
+    if(!LINES[l]) return;
+    const p = cat.find(x => productKey(x) === storedLines[l]);
+    if(!p) return;                 // not resolvable yet -- try again next time
+    LINES[l] = {part: p.name, model: p.model};
+    delete storedLines[l];
+  });
+  if(!Object.keys(storedLines).length) storedLines = null;
+}
+
 function currentLine(){
   return LINES[document.getElementById('lineSelect').value] || {part: '—', model: null};
 }
 
 function onLineChange(){
   const line = currentLine();
-  document.getElementById('partSelect').innerHTML = `<option>${line.part}</option>`;
+  document.getElementById('partName').textContent = line.part;
   applyLineModel();
 }
 
@@ -711,13 +1219,982 @@ function applyLineModel(){
   showModelInfo();
 }
 
+/* =======================================================================
+   HISTORY — inspected-product record, charted and tabulated
+   ----------------------------------------------------------------------
+   There is no history endpoint on the backend yet, so the record is built
+   here as a deterministic mock: same seed, same numbers on every reload, so
+   the chart and the tables always agree with each other. Replace buildRuns()
+   with a fetch and nothing downstream has to change -- everything below
+   consumes the `runs` array shape:
+     {cp, line, product, model, start:Date, end:Date, ok, review, ng}
+   One run = one uninterrupted stretch of a line inspecting one product, so a
+   mid-shift product change simply ends one run and starts another.
+   ======================================================================= */
+const HIST_DAYS = 120;                    // how far back the record goes
+const CPS = ['cp1','cp2','fg'];
+
+// deterministic PRNG -- a reload must not redraw the past
+function rng(seed){
+  let x = seed >>> 0;
+  return function(){
+    x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0;
+    return x / 4294967296;
+  };
+}
+const hash = str => {
+  let h = 2166136261;
+  for(let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+};
+
+const dayStart = d => { const x = new Date(d); x.setHours(0,0,0,0); return x; };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+
+const HIST_PRODUCTS = [
+  {name:'Black Sponge', model:'Black-sponge-good'},
+  {name:'Airbag',       model:'Airbag'},
+  {name:'Seat Cover',   model:null},
+  {name:'Headrest',     model:null},
+];
+
+function buildRuns(){
+  const runs = [];
+  const today = dayStart(new Date());
+  CPS.forEach(cp => {
+    Object.keys(LINES).forEach((line, li) => {
+      for(let back = HIST_DAYS; back >= 0; back--){
+        const day = addDays(today, -back);
+        const wd = day.getDay();
+        if(wd === 0) continue;                        // no Sunday shift
+        const r = rng(hash(cp + line + back));
+        if(r() < 0.06) continue;                      // line idle that day
+
+        // the day's product, and sometimes a changeover partway through
+        const base = (li + Math.floor(back / 9)) % HIST_PRODUCTS.length;
+        const swap = r() < 0.14;
+        const cuts = swap ? [[7, 13], [13, 22]] : [[7, 22]];
+        cuts.forEach((cut, ci) => {
+          const prod = HIST_PRODUCTS[(base + ci) % HIST_PRODUCTS.length];
+          const hours = cut[1] - cut[0];
+          const rate = 14 + Math.floor(r() * 12);     // parts per hour
+          const total = Math.max(6, Math.round(hours * rate * (wd === 6 ? 0.55 : 1)));
+          // a line running an untrained product cannot really inspect: it
+          // still runs parts, they just pile into review
+          const untrained = !prod.model;
+          const ngRate = untrained ? 0.01 : 0.02 + r() * 0.05;
+          const revRate = untrained ? 0.55 + r() * 0.2 : 0.03 + r() * 0.07;
+          const ng = Math.round(total * ngRate);
+          const review = Math.round(total * revRate);
+          const start = new Date(day); start.setHours(cut[0], Math.floor(r() * 20), 0, 0);
+          const end = new Date(day);   end.setHours(cut[1], Math.floor(r() * 40), 0, 0);
+          // what the operators did with the flagged ones: a review part is
+          // usually accepted back into stock, a not-okay one usually scrapped.
+          // Every flagged part gets one of the two, so acc + rej = flagged.
+          const flagged = review + ng;
+          const acc = Math.min(flagged, Math.round(review * (0.78 + r() * 0.14) + ng * 0.06));
+          runs.push({cp, line, product: prod.name, model: prod.model,
+                     start, end, ok: total - ng - review, review, ng,
+                     flagged, acc, rej: flagged - acc});
+        });
+      }
+    });
+  });
+  return runs.sort((a, b) => a.start - b.start);
+}
+const RUNS = buildRuns();
+
+/* ---- range ---- */
+let histRangeState = {from: null, to: null};
+
+function currentRange(){
+  const kind = document.getElementById('histRange').value;
+  const now = new Date();
+  const end = new Date(now); end.setHours(23,59,59,999);
+  if(kind === 'today')  return {from: dayStart(now), to: end, kind};
+  if(kind === 'week')   return {from: dayStart(addDays(now, -6)), to: end, kind};
+  if(kind === 'month')  return {from: dayStart(addDays(now, -29)), to: end, kind};
+  const f = document.getElementById('histFrom').value;
+  const t = document.getElementById('histTo').value;
+  const from = f ? dayStart(new Date(f + 'T00:00:00')) : dayStart(addDays(now, -6));
+  const to   = t ? new Date(t + 'T23:59:59') : end;
+  return {from: to < from ? to : from, to: to < from ? from : to, kind};
+}
+
+function onRangeChange(){
+  const kind = document.getElementById('histRange').value;
+  document.getElementById('histCustom').classList.toggle('on', kind === 'custom');
+  if(kind === 'custom'){
+    const from = document.getElementById('histFrom'), to = document.getElementById('histTo');
+    if(!from.value) from.value = fmtISO(addDays(new Date(), -13));
+    if(!to.value)   to.value   = fmtISO(new Date());
+  }
+  renderHistory();
+}
+
+const pad = n => String(n).padStart(2, '0');
+const fmtISO = d => d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fmtDay  = d => MON[d.getMonth()] + ' ' + d.getDate();
+const fmtTime = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+const fmtStamp = d => fmtDay(d) + ' ' + fmtTime(d);
+const pct = (n, total) => total ? (n / total * 100) : 0;
+const pctStr = (n, total) => total ? (n / total * 100).toFixed(1) + '%' : '—';
+
+/* Bucket width follows the span, so the x axis never turns into 120 unreadable
+   day columns: hours for a day or two, then days, then weeks, then months. */
+function bucketPlan(from, to){
+  const days = Math.max(1, Math.round((to - from) / 86400000));
+  if(days <= 2)  return {unit:'hour',  label:'Hourly'};
+  if(days <= 45) return {unit:'day',   label:'Daily'};
+  if(days <= 200) return {unit:'week', label:'Weekly'};
+  return {unit:'month', label:'Monthly'};
+}
+
+function bucketStart(d, unit){
+  if(unit === 'hour'){ const x = new Date(d); x.setMinutes(0,0,0); return x; }
+  if(unit === 'day')  return dayStart(d);
+  if(unit === 'week') return dayStart(addDays(d, -((d.getDay() + 6) % 7)));  // Monday
+  const m = new Date(d); m.setDate(1); return dayStart(m);
+}
+function bucketKey(d, unit){ return unit + '|' + bucketStart(d, unit).getTime(); }
+
+function bucketLabel(d, unit){
+  if(unit === 'hour')  return pad(d.getHours()) + ':00';
+  if(unit === 'day')   return fmtDay(d);
+  if(unit === 'week')  return fmtDay(d);
+  return MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2);
+}
+
+/* Runs are stretches of time, buckets are slices of time; a run that straddles
+   a boundary is split across it in proportion to the overlap, so the column
+   totals still add up to the run totals. */
+function bucketRuns(runs, from, to, unit, keys){
+  keys = keys || ['ok','review','ng'];
+  const buckets = new Map();
+  const touch = (d) => {
+    const k = bucketKey(d, unit);
+    if(!buckets.has(k)){
+      const b = {key:k, at:bucketStart(d, unit)};
+      keys.forEach(kk => b[kk] = 0);
+      buckets.set(k, b);
+    }
+    return buckets.get(k);
+  };
+  runs.forEach(run => {
+    const span = Math.max(1, run.end - run.start);
+    let cursor = new Date(Math.max(run.start, from));
+    const stop = new Date(Math.min(run.end, to));
+    while(cursor < stop){
+      let next;
+      if(unit === 'hour'){ next = new Date(cursor); next.setHours(cursor.getHours()+1, 0, 0, 0); }
+      else { next = addDays(dayStart(cursor), 1); }
+      if(next > stop) next = stop;
+      const share = (next - cursor) / span;
+      const b = touch(cursor);
+      keys.forEach(kk => b[kk] += (run[kk] || 0) * share);
+      cursor = new Date(next.getTime() + (next.getTime() === stop.getTime() ? 1 : 0));
+      if(next.getTime() === stop.getTime()) break;
+    }
+  });
+  const out = [...buckets.values()].sort((a,b) => a.at - b.at);
+  out.forEach(b => {
+    b.total = 0;
+    keys.forEach(kk => { b[kk] = Math.round(b[kk]); b.total += b[kk]; });
+  });
+  return out;
+}
+
+/* ---- the stacked chart ----
+   Hand-drawn SVG: no library on a shop-floor machine that may be offline.
+   Stack order is ok at the base and not-okay on top, so the bad news sits
+   against the eye-line rather than buried in the middle of the column. */
+const SERIES = [
+  {k:'ok',     label:'OK',        fill:'var(--fill-ok)'},
+  {k:'review', label:'Review',    fill:'var(--fill-review)'},
+  {k:'ng',     label:'Not okay',  fill:'var(--fill-ng)'},
+];
+
+/* Defect log counts the same parts by what was DONE with them rather than by
+   what the model said: every flagged part ends up accepted back into stock,
+   rejected, or still waiting on an operator. */
+const SERIES_DEF = [
+  {k:'acc', label:'Accepted', fill:'var(--fill-ok)'},
+  {k:'rej', label:'Rejected', fill:'var(--fill-ng)'},
+];
+
+/* One chart renderer, two charts. Each context owns its element ids, its series
+   and its own stacked/line choice, so the two views never fight over state. */
+const CHARTS = {
+  hist: {slot:'chartSlot', wrap:'chartWrap', tip:'chartTip',
+         btnS:'btnStacked', btnL:'btnLine', series:SERIES,
+         type:'stacked', buckets:[], unit:'day', grand:0},
+  def:  {slot:'defSlot', wrap:'defWrap', tip:'defTip',
+         btnS:'defBtnStacked', btnL:'defBtnLine', series:SERIES_DEF,
+         type:'stacked', buckets:[], unit:'day', grand:0},
+};
+
+function setChartType(which, t){
+  const c = CHARTS[which];
+  c.type = t;
+  syncChartButtons(c);
+  drawChart(c);
+}
+function syncChartButtons(c){
+  document.getElementById(c.btnS).classList.toggle('on', c.type === 'stacked');
+  document.getElementById(c.btnL).classList.toggle('on', c.type === 'line');
+}
+
+function niceMax(v){
+  if(v <= 0) return 10;
+  const mag = Math.pow(10, Math.floor(Math.log10(v)));
+  return Math.ceil(v / (mag / 2)) * (mag / 2);
+}
+
+function drawChart(c){
+  const buckets = c.buckets, unit = c.unit, series = c.series;
+  const slot = document.getElementById(c.slot);
+  if(!buckets.length){
+    slot.innerHTML = '<div class="chart-empty">Nothing to show in this range.</div>';
+    return;
+  }
+  // Stacked answers "how many, and what was the mix"; lines answer "is this
+  // trending up" -- same buckets, two questions, so the y scale differs:
+  // stacked tops out at the column total, lines at the largest single series.
+  const stacked = c.type === 'stacked';
+  const wrap = document.getElementById(c.wrap);
+  const W = Math.max(320, wrap.clientWidth - 16);
+  const H = 300, padL = 46, padR = 10, padT = 12, padB = 54;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+
+  // 4px rounded cap on the top of the column only; every other corner stays
+  // square so segments sit flush on each other and on the baseline
+  const capTop = (x, yy, w, h, r) => {
+    r = Math.min(r, w / 2, h);
+    return `M${x} ${yy + h}V${yy + r}a${r} ${r} 0 0 1 ${r} ${-r}h${w - 2*r}a${r} ${r} 0 0 1 ${r} ${r}V${yy + h}Z`;
+  };
+  const max = niceMax(stacked
+    ? Math.max(...buckets.map(b => b.total))
+    : Math.max(1, ...buckets.map(b => Math.max(...series.map(s => b[s.k])))));
+  const y = v => padT + plotH - (v / max) * plotH;
+  const step = plotW / buckets.length;
+  const bw = Math.max(3, Math.min(38, step - (step > 14 ? 8 : 3)));
+
+  const ticks = 4;
+  let g = '';
+  for(let i = 0; i <= ticks; i++){
+    const v = max / ticks * i, yy = y(v);
+    g += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/>`
+      +  `<text x="${padL - 8}" y="${yy + 4}" text-anchor="end" font-size="10.5" fill="var(--sub)">${Math.round(v)}</text>`;
+  }
+
+  // x labels thin out as the range grows; the count under each label is the
+  // "how many on this date" the axis is asked to carry
+  const maxLabels = Math.max(4, Math.floor(plotW / 62));
+  const every = Math.ceil(buckets.length / maxLabels);
+  const showCount = step > 34;
+
+  let bars = '', hits = '', labels = '';
+  const cxOf = i => padL + step * i + step / 2;
+
+  if(stacked){
+    buckets.forEach((b, i) => {
+      const x = cxOf(i) - bw / 2;
+      let acc = 0, marks = '';
+      series.forEach(sr => {
+        const v = b[sr.k];
+        if(!v) return;
+        const y1 = y(acc + v);
+        // 2px surface gap so stacked fills never touch
+        const h = Math.max(1.5, (y(acc) - y1) - 2);
+        const top = acc + v >= b.total;
+        marks += top
+          ? `<path class="seg" d="${capTop(x, y1, bw, h, 4)}" style="fill:${sr.fill}"/>`
+          : `<rect class="seg" x="${x}" y="${y1}" width="${bw}" height="${h}" style="fill:${sr.fill}"/>`;
+        acc += v;
+      });
+      bars += `<g class="col-marks" data-col="${i}">${marks}</g>`;
+    });
+  }else{
+    // one 2px line per series; markers only when the columns are wide enough to
+    // hold a dot without them merging into a caterpillar
+    const dots = step >= 26;
+    series.forEach(sr => {
+      const pts = buckets.map((b, i) => `${cxOf(i).toFixed(1)},${y(b[sr.k]).toFixed(1)}`);
+      let marks = `<path d="M${pts.join('L')}" fill="none" style="stroke:${sr.fill}" stroke-width="2" `
+                + `stroke-linejoin="round" stroke-linecap="round"/>`;
+      if(dots) buckets.forEach((b, i) => {
+        marks += `<circle cx="${cxOf(i).toFixed(1)}" cy="${y(b[sr.k]).toFixed(1)}" r="4" `
+               + `style="fill:${sr.fill}" stroke="#fff" stroke-width="2"/>`;
+      });
+      bars += `<g class="line-marks" data-k="${sr.k}">${marks}</g>`;
+    });
+    buckets.forEach((b, i) => { bars += `<g class="col-marks" data-col="${i}"></g>`; });
+  }
+
+  buckets.forEach((b, i) => {
+    const cx = cxOf(i);
+    hits += `<rect class="col-hit" data-i="${i}" x="${padL + step * i}" y="${padT}" `
+          + `width="${step}" height="${plotH}"/>`;
+    if(i % every === 0){
+      labels += `<text x="${cx}" y="${padT + plotH + 17}" text-anchor="middle" font-size="10.5" fill="var(--sub)">${bucketLabel(b.at, unit)}</text>`;
+      if(showCount)
+        labels += `<text x="${cx}" y="${padT + plotH + 31}" text-anchor="middle" font-size="10" fill="#9a9a9a">${b.total}</text>`;
+    }
+  });
+
+  const axisNote = showCount ? '' :
+    `<text x="${padL}" y="${H - 6}" font-size="10" fill="#9a9a9a">hover a column for counts and shares</text>`;
+  const crosshair = `<line class="xhair" x1="0" x2="0" y1="${padT}" y2="${padT + plotH}" `
+                  + `stroke="var(--line-strong)" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>`;
+
+  slot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"
+      aria-label="${series.map(s => s.label).join(', ')} by ${unit}">
+      ${g}
+      <line x1="${padL}" x2="${W - padR}" y1="${padT + plotH}" y2="${padT + plotH}" stroke="var(--line-strong)" stroke-width="1"/>
+      ${crosshair}${bars}${labels}${axisNote}${hits}
+    </svg>`;
+
+  const cols = [...slot.querySelectorAll('.col-marks')];
+  const xhair = slot.querySelector('.xhair');
+  slot.querySelectorAll('.col-hit').forEach(r => {
+    const i = +r.dataset.i;
+    r.addEventListener('mousemove', e => {
+      if(stacked) cols.forEach((cc, j) => cc.classList.toggle('dim', j !== i));
+      if(xhair){
+        xhair.setAttribute('x1', cxOf(i)); xhair.setAttribute('x2', cxOf(i));
+        xhair.setAttribute('opacity', stacked ? 0 : 1);
+      }
+      showTip(e, c, buckets[i]);
+    });
+    r.addEventListener('mouseleave', () => {
+      cols.forEach(cc => cc.classList.remove('dim'));
+      if(xhair) xhair.setAttribute('opacity', 0);
+      hideTip(c);
+    });
+  });
+}
+
+function showTip(e, c, b){
+  const tip = document.getElementById(c.tip);
+  const wrap = document.getElementById(c.wrap);
+  tip.innerHTML = `
+    <div class="t-head">${bucketLabel(b.at, c.unit)} <span>· ${b.total} total</span></div>
+    ${c.series.map(sr => `
+      <div class="t-row${b[sr.k] ? ' hot' : ''}">
+        <span class="t-sw" style="background:${sr.fill}"></span>
+        <span class="t-lbl">${sr.label}</span>
+        <span class="t-val">${b[sr.k]}</span>
+        <span class="t-pct">${pctStr(b[sr.k], b.total)}</span>
+      </div>`).join('')}
+    <div class="t-row hot" style="margin-top:6px">
+      <span class="t-lbl">Share of range</span>
+      <span class="t-val">${pctStr(b.total, c.grand)}</span>
+    </div>`;
+  const r = wrap.getBoundingClientRect();
+  let x = e.clientX - r.left + 14;
+  if(x + 190 > r.width) x = e.clientX - r.left - 190;
+  tip.style.left = Math.max(4, x) + 'px';
+  tip.style.top = Math.max(4, e.clientY - r.top - 20) + 'px';
+  tip.classList.add('on');
+}
+function hideTip(c){ document.getElementById(c.tip).classList.remove('on'); }
+
+/* ---- the line table ---- */
+let lineFilter = 'all';
+
+function setLineFilter(v){ lineFilter = v; renderHistory(); }
+
+function renderHistory(){
+  const cp = document.getElementById('histCp').value;
+  const {from, to} = currentRange();
+  const plan = bucketPlan(from, to);
+  const inRange = RUNS.filter(r => r.cp === cp && r.end >= from && r.start <= to);
+
+  // chart uses every line; the chip filter is the table's, not the chart's
+  const cHist = CHARTS.hist;
+  cHist.buckets = bucketRuns(inRange, from, to, plan.unit, ['ok','review','ng']);
+  cHist.unit = plan.unit;
+  const tot = inRange.reduce((a,r) => ({ok:a.ok+r.ok, review:a.review+r.review, ng:a.ng+r.ng}), {ok:0,review:0,ng:0});
+  const grand = tot.ok + tot.review + tot.ng;
+
+  document.getElementById('chartTotal').innerHTML =
+    `${grand.toLocaleString()}<small>inspected · ${fmtDay(from)} – ${fmtDay(to)} · ${plan.label.toLowerCase()}</small>`;
+  document.getElementById('chartLegend').innerHTML = SERIES.map(sr => `
+    <span class="legend-item"><span class="legend-sw" style="background:${sr.fill}"></span>
+      ${sr.label} <b>${tot[sr.k].toLocaleString()}</b> (${pctStr(tot[sr.k], grand)})</span>`).join('');
+  cHist.grand = grand;
+  syncChartButtons(cHist);
+  drawChart(cHist);
+
+  // chips
+  const lines = Object.keys(LINES);
+  document.getElementById('lineChips').innerHTML =
+    [`<button class="chip${lineFilter === 'all' ? ' on' : ''}" onclick="setLineFilter('all')">All lines</button>`]
+    .concat(lines.map(l => `<button class="chip${lineFilter === l ? ' on' : ''}" onclick="setLineFilter('${l}')">${l}</button>`))
+    .join('');
+
+  // one row per product run, grouped by line, with a per-line subtotal when the
+  // line ran more than one product in the range
+  const body = document.getElementById('lineTblBody');
+  const shown = lines.filter(l => lineFilter === 'all' || l === lineFilter);
+  let html = '', rowCount = 0;
+
+  shown.forEach(line => {
+    const runs = inRange.filter(r => r.line === line).sort((a,b) => a.start - b.start);
+    if(!runs.length){
+      html += `<tr><td><button class="linelink" onclick="openLineDetail('${line}')">${line}</button></td>`
+           +  `<td colspan="6" class="cont">nothing inspected in this range</td></tr>`;
+      return;
+    }
+    // merge consecutive runs of the same product into one stretch
+    const groups = [];
+    runs.forEach(r => {
+      const last = groups[groups.length - 1];
+      if(last && last.product === r.product){
+        last.end = r.end; last.ok += r.ok; last.review += r.review; last.ng += r.ng;
+      }else{
+        groups.push({product:r.product, model:r.model, start:r.start, end:r.end,
+                     ok:r.ok, review:r.review, ng:r.ng});
+      }
+    });
+    groups.forEach((gp, i) => {
+      const t = gp.ok + gp.review + gp.ng;
+      rowCount++;
+      html += `<tr class="main-row">
+        <td>${i === 0 ? `<button class="linelink" onclick="openLineDetail('${line}')">${line}</button>`
+                      : '<span class="cont">↳ changed</span>'}</td>
+        <td><b>${gp.product}</b>${gp.model ? '' : ' <span class="pct">no model</span>'}</td>
+        <td class="num">${t.toLocaleString()}</td>
+        <td class="num cell-ok"><span class="v">${gp.ok.toLocaleString()}</span><span class="pct">${pctStr(gp.ok, t)}</span></td>
+        <td class="num cell-review"><span class="v">${gp.review.toLocaleString()}</span><span class="pct">${pctStr(gp.review, t)}</span></td>
+        <td class="num cell-ng"><span class="v">${gp.ng.toLocaleString()}</span><span class="pct">${pctStr(gp.ng, t)}</span></td>
+        <td class="when"><b>${fmtStamp(gp.start)}</b> <span>&rarr;</span> <b>${fmtStamp(gp.end)}</b></td>
+      </tr>`;
+    });
+    if(groups.length > 1){
+      const t = groups.reduce((a,g) => ({ok:a.ok+g.ok, review:a.review+g.review, ng:a.ng+g.ng}), {ok:0,review:0,ng:0});
+      const tt = t.ok + t.review + t.ng;
+      html += `<tr class="sub-row">
+        <td>${line} total</td><td>${groups.length} products</td>
+        <td class="num">${tt.toLocaleString()}</td>
+        <td class="num cell-ok"><span class="v">${t.ok.toLocaleString()}</span><span class="pct">${pctStr(t.ok, tt)}</span></td>
+        <td class="num cell-review"><span class="v">${t.review.toLocaleString()}</span><span class="pct">${pctStr(t.review, tt)}</span></td>
+        <td class="num cell-ng"><span class="v">${t.ng.toLocaleString()}</span><span class="pct">${pctStr(t.ng, tt)}</span></td>
+        <td class="when"><b>${fmtStamp(groups[0].start)}</b> <span>&rarr;</span> <b>${fmtStamp(groups[groups.length-1].end)}</b></td>
+      </tr>`;
+    }
+  });
+  body.innerHTML = html || '<tr><td colspan="7" class="cont">No lines match this filter.</td></tr>';
+  document.getElementById('lineTblCount').textContent =
+    `${rowCount} product run${rowCount === 1 ? '' : 's'} · ${fmtDay(from)} – ${fmtDay(to)}`;
+}
+
+/* =======================================================================
+   DEFECT LOG — the flagged parts only, and what was done with them
+   ----------------------------------------------------------------------
+   Same shape as History, different question. History counts everything a
+   line inspected; this counts only what it stopped on -- review and not-okay
+   -- and follows each of those to accepted or rejected.
+   ======================================================================= */
+let defFilterLine = 'all', defPage = 0;
+
+function onDefRangeChange(){
+  const kind = document.getElementById('defRange').value;
+  document.getElementById('defCustom').classList.toggle('on', kind === 'custom');
+  if(kind === 'custom'){
+    const f = document.getElementById('defFrom'), t = document.getElementById('defTo');
+    if(!f.value) f.value = fmtISO(addDays(new Date(), -13));
+    if(!t.value) t.value = fmtISO(new Date());
+  }
+  defPage = 0;
+  renderDefects();
+}
+
+function defRange(){
+  const kind = document.getElementById('defRange').value;
+  const now = new Date();
+  const end = new Date(now); end.setHours(23,59,59,999);
+  if(kind === 'today') return {from: dayStart(now), to: end};
+  if(kind === 'week')  return {from: dayStart(addDays(now, -6)), to: end};
+  if(kind === 'month') return {from: dayStart(addDays(now, -29)), to: end};
+  const f = document.getElementById('defFrom').value, t = document.getElementById('defTo').value;
+  const from = f ? dayStart(new Date(f + 'T00:00:00')) : dayStart(addDays(now, -6));
+  const to   = t ? new Date(t + 'T23:59:59') : end;
+  return {from: to < from ? to : from, to: to < from ? from : to};
+}
+
+/* The stage filter narrows which flagged parts count at all. Accepted is
+   scaled to the surviving share and rejected takes the remainder, so
+   accepted + rejected still sums to the flagged figure in the same row. */
+function defStageView(run){
+  const stage = document.getElementById('defStage').value;
+  const flagged = stage === 'review' ? run.review : stage === 'ng' ? run.ng : run.flagged;
+  if(!run.flagged || !flagged)
+    return {flagged:0, review:0, ng:0, acc:0, rej:0};
+  if(stage === 'all')
+    return {flagged, review:run.review, ng:run.ng, acc:run.acc, rej:run.rej};
+  const acc = Math.min(flagged, Math.round(run.acc * (flagged / run.flagged)));
+  return {flagged, review: stage === 'review' ? run.review : 0, ng: stage === 'ng' ? run.ng : 0,
+          acc, rej: flagged - acc};
+}
+
+function setDefLine(v){ defFilterLine = v; defPage = 0; renderDefects(); }
+function pageDef(d){ defPage += d; renderDefects(); }
+
+function renderDefects(){
+  const cp = document.getElementById('defCp').value;
+  const {from, to} = defRange();
+  const plan = bucketPlan(from, to);
+  const inRange = RUNS.filter(r => r.cp === cp && r.end >= from && r.start <= to)
+                      .map(r => Object.assign({}, r, defStageView(r)))
+                      .filter(r => r.flagged > 0);
+
+  const c = CHARTS.def;
+  c.buckets = bucketRuns(inRange, from, to, plan.unit, ['acc','rej']);
+  c.unit = plan.unit;
+
+  const tot = inRange.reduce((a,r) => ({acc:a.acc+r.acc, rej:a.rej+r.rej,
+                                        review:a.review+r.review, ng:a.ng+r.ng}),
+                             {acc:0, rej:0, review:0, ng:0});
+  const grand = tot.acc + tot.rej;
+  c.grand = grand;
+
+  document.getElementById('defTotal').innerHTML =
+    `${grand.toLocaleString()}<small>flagged · ${tot.review.toLocaleString()} review · `
+    + `${tot.ng.toLocaleString()} not okay · ${fmtDay(from)} – ${fmtDay(to)}</small>`;
+  document.getElementById('defLegend').innerHTML = SERIES_DEF.map(sr => `
+    <span class="legend-item"><span class="legend-sw" style="background:${sr.fill}"></span>
+      ${sr.label} <b>${tot[sr.k].toLocaleString()}</b> (${pctStr(tot[sr.k], grand)})</span>`).join('');
+  syncChartButtons(c);
+  drawChart(c);
+
+  const lines = Object.keys(LINES);
+  document.getElementById('defChips').innerHTML =
+    [`<button class="chip${defFilterLine === 'all' ? ' on' : ''}" onclick="setDefLine('all')">All lines</button>`]
+    .concat(lines.map(l => `<button class="chip${defFilterLine === l ? ' on' : ''}" onclick="setDefLine('${l}')">${l}</button>`))
+    .join('');
+
+  // One row per line. The stage filter at the top decides what a row is
+  // counting, so the columns follow it: no point printing a Not-okay column
+  // when the view is filtered to review only.
+  const stage = document.getElementById('defStage').value;
+  const shown = lines.filter(l => defFilterLine === 'all' || l === defFilterLine);
+  const rows = shown.map(line => {
+    const g = {line, flagged:0, review:0, ng:0, acc:0, rej:0};
+    inRange.filter(r => r.line === line).forEach(r => {
+      ['flagged','review','ng','acc','rej'].forEach(k => g[k] += r[k]);
+    });
+    return g;
+  }).filter(g => g.flagged > 0).sort((a, b) => b.flagged - a.flagged);
+
+  const th = (label, sw) => `<th>${sw ? `<span class="hsw" style="background:${sw}"></span>` : ''}${label}</th>`;
+  const stageCols = stage === 'review' ? [{k:'review', label:'Review', sw:'var(--review)', cls:'cell-review'}]
+                  : stage === 'ng'     ? [{k:'ng', label:'Not okay', sw:'var(--ng)', cls:'cell-ng'}]
+                  : [{k:'review', label:'Review', sw:'var(--review)', cls:'cell-review'},
+                     {k:'ng', label:'Not okay', sw:'var(--ng)', cls:'cell-ng'}];
+  const dispCols = [{k:'acc', label:'Accepted', sw:'var(--ok)', cls:'cell-ok'},
+                    {k:'rej', label:'Rejected', sw:'var(--ng)', cls:'cell-ng'}];
+
+  document.getElementById('defTblHead').innerHTML =
+    `<tr>${th('Line')}${th('Flagged')}${stageCols.map(c2 => th(c2.label, c2.sw)).join('')}`
+    + `${dispCols.map(c2 => th(c2.label, c2.sw)).join('')}</tr>`;
+
+  const cols = stageCols.concat(dispCols);
+  const cellsFor = g => cols.map(c2 =>
+    `<td class="num ${c2.cls}"><span class="v">${g[c2.k].toLocaleString()}</span>`
+    + `<span class="pct">${pctStr(g[c2.k], g.flagged)}</span></td>`).join('');
+
+  document.getElementById('defTblBody').innerHTML = rows.length ? rows.map(g => `
+    <tr class="main-row">
+      <td><button class="linelink" onclick="openDefectDetail('${g.line}')">${g.line}</button></td>
+      <td class="num"><b>${g.flagged.toLocaleString()}</b></td>
+      ${cellsFor(g)}
+    </tr>`).join('') +
+    (rows.length > 1 ? `<tr class="sub-row">
+      <td>All lines</td>
+      <td class="num">${rows.reduce((a,g) => a + g.flagged, 0).toLocaleString()}</td>
+      ${cellsFor(cols.reduce((a,c2) => (a[c2.k] = rows.reduce((x,g) => x + g[c2.k], 0), a),
+                             {flagged: rows.reduce((a2,g) => a2 + g.flagged, 0)}))}
+    </tr>` : '')
+    : `<tr><td colspan="${cols.length + 2}" class="cont">Nothing was flagged in this range.</td></tr>`;
+
+  document.getElementById('defTblCount').textContent =
+    `${rows.length} line${rows.length === 1 ? '' : 's'} · `
+    + `${stage === 'review' ? 'review only' : stage === 'ng' ? 'not okay only' : 'review + not okay'} · `
+    + `${fmtDay(from)} – ${fmtDay(to)}`;
+  drawPager('defTblPager', 0, 0, 'pageDef', 'lines');
+}
+
+/* ---- defect detail: the flagged items for one line ---- */
+let ddLine = null, ddPage = 0, ddFilter = 'all';
+
+function openDefectDetail(line){
+  ddLine = line; ddPage = 0; ddFilter = 'all';
+  swapView('defectdetail');
+  renderDefectDetail();
+}
+function backToDefects(){
+  const nav = [...document.querySelectorAll('.nav-item')].find(n => n.textContent.trim() === 'Defect log');
+  if(nav) showNav(nav, 'defects'); else swapView('defects');
+}
+function setDdFilter(v){ ddFilter = v; ddPage = 0; renderDefectDetail(); }
+function pageDd(d){ ddPage += d; renderDefectDetail(); }
+
+/* A flagged item's disposition is drawn from the run's own accepted/rejected
+   split, so the rows a user pages through add up to the totals on the card
+   above them. */
+function flaggedItems(run, cap){
+  const rows = expandRun(run, cap).filter(r => r.verdict !== 'ok');
+  const r = rng(hash('disp' + run.line + run.start.getTime()));
+  const pool = [].concat(Array(run.acc).fill('acc'), Array(run.rej).fill('rej'));
+  for(let i = pool.length - 1; i > 0; i--){
+    const j = Math.floor(r() * (i + 1)); const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+  }
+  rows.forEach((row, i) => row.disp = pool[i % Math.max(1, pool.length)] || 'rej');
+  return rows;
+}
+
+const DISP = {acc:{label:'Accepted', cls:'ok'}, rej:{label:'Rejected', cls:'ng'}};
+
+function renderDefectDetail(){
+  const cp = document.getElementById('defCp').value;
+  const {from, to} = defRange();
+  const runs = RUNS.filter(r => r.cp === cp && r.line === ddLine && r.end >= from && r.start <= to)
+                   .map(r => Object.assign({}, r, defStageView(r)))
+                   .filter(r => r.flagged > 0)
+                   .sort((a,b) => a.start - b.start);
+
+  document.getElementById('ddTitle').textContent = ddLine + ' — flagged items';
+  document.getElementById('ddRange').textContent =
+    `${document.getElementById('defCp').selectedOptions[0].text} · ${fmtDay(from)} – ${fmtDay(to)}`;
+
+  const t = runs.reduce((a,r) => ({flagged:a.flagged+r.flagged, acc:a.acc+r.acc, rej:a.rej+r.rej}),
+                        {flagged:0, acc:0, rej:0});
+  document.getElementById('ddTiles').innerHTML = `
+    <div class="tile"><div class="n">${t.flagged.toLocaleString()}</div><div class="l">Flagged</div></div>
+    <div class="tile t-ok"><div class="n">${t.acc.toLocaleString()} <span class="pct">${pctStr(t.acc, t.flagged)}</span></div><div class="l">Accepted</div></div>
+    <div class="tile t-ng"><div class="n">${t.rej.toLocaleString()} <span class="pct">${pctStr(t.rej, t.flagged)}</span></div><div class="l">Rejected</div></div>`;
+
+  const CAP = 40, LOG_MAX = 200;
+  let log = [];
+  runs.slice().reverse().forEach(r => {
+    if(log.length >= LOG_MAX) return;
+    log = log.concat(flaggedItems(r, CAP).reverse());
+  });
+  log = log.slice(0, LOG_MAX);
+
+  const counts = {all: log.length, acc:0, rej:0};
+  log.forEach(r => counts[r.disp]++);
+  document.getElementById('ddChips').innerHTML = [
+    {k:'all', label:'All', dot:''},
+    {k:'acc', label:'Accepted', c:' c-ok', dot:'var(--ok)'},
+    {k:'rej', label:'Rejected', c:' c-ng', dot:'var(--ng)'},
+  ].map(o => `<button class="chip${o.c || ''}${ddFilter === o.k ? ' on' : ''}" onclick="setDdFilter('${o.k}')">`
+    + (o.dot ? `<span class="cdot" style="background:${o.dot}"></span>` : '')
+    + `${o.label} (${counts[o.k]})</button>`).join('');
+
+  const view = ddFilter === 'all' ? log : log.filter(r => r.disp === ddFilter);
+  const pages = Math.max(1, Math.ceil(view.length / PAGE));
+  ddPage = Math.min(Math.max(0, ddPage), pages - 1);
+  const slice = view.slice(ddPage * PAGE, ddPage * PAGE + PAGE);
+
+  document.getElementById('ddLog').innerHTML = slice.length ? slice.map(row => {
+    const d = DISP[row.disp];
+    return `<tr class="main-row">
+      <td class="log-time">${fmtStamp(row.at)}</td>
+      <td class="serial">${row.serial}</td>
+      <td>${row.product}</td>
+      <td><span class="status ${row.verdict}"><span class="sw"></span>${row.verdict === 'ng' ? 'Not okay' : 'Review'}</span></td>
+      <td><span class="status ${d.cls}"><span class="sw"></span>${d.label}</span></td>
+      <td class="num">${row.conf.toFixed(2)}<div class="conf-bar"><div class="conf-fill" style="width:${Math.round(row.conf*100)}%"></div></div></td>
+      <td style="color:var(--sub);font-size:11.5px">${row.reason}</td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="7" class="cont">${
+      counts.all ? 'No ' + (DISP[ddFilter] ? DISP[ddFilter].label.toLowerCase() : '') + ' items in the latest ' + counts.all + ' flagged.'
+                 : 'Nothing was flagged for this line in this range.'}</td></tr>`;
+  document.getElementById('ddLogCount').textContent = counts.all
+    ? (ddFilter === 'all' ? `latest ${counts.all} of ${t.flagged.toLocaleString()} flagged`
+                          : `${view.length} of the latest ${counts.all} flagged`) : '';
+  drawPager('ddLogPager', ddPage, view.length, 'pageDd', 'items');
+}
+
+/* ---- line detail ---- */
+let detailLine = null;
+const PAGE = 5;                       // rows per page in both detail tables
+let runsPage = 0, logPage = 0;
+let logVerdict = 'all';               // which verdicts the log shows
+
+function setLogVerdict(v){ logVerdict = v; logPage = 0; renderLineDetail(); }
+
+/* One pager, two tables. Renders nothing when a single page holds everything,
+   so short lines don't grow a control that can never do anything. */
+function drawPager(elId, page, total, fnName, noun){
+  const el = document.getElementById(elId);
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  if(total <= PAGE){ el.innerHTML = ''; el.style.display = 'none'; return; }
+  el.style.display = 'flex';
+  const from = page * PAGE + 1, to = Math.min(total, (page + 1) * PAGE);
+  el.innerHTML = `
+    <span>${from}–${to} of ${total.toLocaleString()} ${noun}</span>
+    <span class="pg-btns">
+      <button onclick="${fnName}(-1)" ${page === 0 ? 'disabled' : ''}>Previous</button>
+      <span style="align-self:center">Page ${page + 1} / ${pages}</span>
+      <button onclick="${fnName}(1)" ${page >= pages - 1 ? 'disabled' : ''}>Next</button>
+    </span>`;
+}
+function pageRuns(d){ runsPage += d; renderLineDetail(); }
+function pageLog(d){  logPage  += d; renderLineDetail(); }
+
+function openLineDetail(line){
+  detailLine = line;
+  runsPage = 0; logPage = 0; logVerdict = 'all';
+  swapView('linedetail');   // History stays lit: the detail belongs to it
+  renderLineDetail();
+}
+function backToHistory(){
+  const nav = [...document.querySelectorAll('.nav-item')].find(n => n.textContent.trim() === 'History');
+  if(nav) showNav(nav, 'history'); else swapView('history');
+}
+
+/* Per-unit rows are derived from the run they belong to, not stored: a run of
+   n parts expands to n stamped verdicts whose mix matches the run's counts. */
+function expandRun(run, cap){
+  const rows = [];
+  const r = rng(hash(run.line + run.product + run.start.getTime()));
+  const total = run.ok + run.review + run.ng;
+  const pool = [].concat(
+    Array(run.ok).fill('ok'), Array(run.review).fill('review'), Array(run.ng).fill('ng'));
+  // shuffle deterministically so verdicts are interleaved, not blocked
+  for(let i = pool.length - 1; i > 0; i--){
+    const j = Math.floor(r() * (i + 1)); const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+  }
+  const span = run.end - run.start;
+  const take = Math.min(total, cap);
+  for(let i = total - take; i < total; i++){
+    const at = new Date(run.start.getTime() + span * ((i + 0.5) / total));
+    const verdict = pool[i];
+    const conf = verdict === 'ok'     ? 0.88 + r() * 0.11
+               : verdict === 'review' ? 0.52 + r() * 0.20
+               :                        0.10 + r() * 0.28;
+    rows.push({at, verdict, conf, product: run.product, model: run.model,
+      serial: '4471-KY-' + String(1000 + (hash(run.line + i + run.start.getTime()) % 8999)),
+      reason: verdict === 'ok'     ? 'Passed — patch distances inside the calibrated band.'
+            : verdict === 'review' ? (run.model ? 'Borderline — score sits in the review band.'
+                                                : 'No trained model for this product; routed to review.')
+            :                        'Anomaly localised — patch distance above the reject threshold.'});
+  }
+  return rows;
+}
+
+function renderLineDetail(){
+  const cp = document.getElementById('histCp').value;
+  const {from, to} = currentRange();
+  const runs = RUNS.filter(r => r.cp === cp && r.line === detailLine && r.end >= from && r.start <= to)
+                   .sort((a,b) => a.start - b.start);
+
+  document.getElementById('ldTitle').textContent = detailLine + ' — inspection detail';
+  document.getElementById('ldRange').textContent =
+    `${document.getElementById('histCp').selectedOptions[0].text} · ${fmtDay(from)} – ${fmtDay(to)}`;
+
+  const t = runs.reduce((a,r) => ({ok:a.ok+r.ok, review:a.review+r.review, ng:a.ng+r.ng}), {ok:0,review:0,ng:0});
+  const tt = t.ok + t.review + t.ng;
+  document.getElementById('ldTiles').innerHTML = `
+    <div class="tile"><div class="n">${tt.toLocaleString()}</div><div class="l">Inspected</div></div>
+    ` + SERIES.map(sr => `
+    <div class="tile t-${sr.k}"><div class="n">${t[sr.k].toLocaleString()} <span class="pct">${pctStr(t[sr.k], tt)}</span></div>
+      <div class="l">${sr.label}</div></div>`).join('');
+
+  const runPages = Math.max(1, Math.ceil(runs.length / PAGE));
+  runsPage = Math.min(Math.max(0, runsPage), runPages - 1);
+  const runSlice = runs.slice(runsPage * PAGE, runsPage * PAGE + PAGE);
+  document.getElementById('ldRunsCount').textContent =
+    runs.length ? `${runs.length} run${runs.length === 1 ? '' : 's'} in range` : '';
+  document.getElementById('ldRuns').innerHTML = runSlice.length ? runSlice.map(r => {
+    const n = r.ok + r.review + r.ng;
+    return `<tr class="main-row">
+      <td><b>${r.product}</b></td>
+      <td>${r.model ? `<code>${r.model}</code>` : '<span class="pct">none — not inspectable</span>'}</td>
+      <td class="when"><b>${fmtStamp(r.start)}</b> <span>&rarr;</span> <b>${fmtStamp(r.end)}</b></td>
+      <td class="num">${n.toLocaleString()}</td>
+      <td class="num cell-ok"><span class="v">${r.ok}</span><span class="pct">${pctStr(r.ok, n)}</span></td>
+      <td class="num cell-review"><span class="v">${r.review}</span><span class="pct">${pctStr(r.review, n)}</span></td>
+      <td class="num cell-ng"><span class="v">${r.ng}</span><span class="pct">${pctStr(r.ng, n)}</span></td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="7" class="cont">This line did not run in the selected range.</td></tr>';
+  drawPager('ldRunsPager', runsPage, runs.length, 'pageRuns', 'runs');
+
+  // Newest first, capped: a 120-day line is tens of thousands of parts and the
+  // log is for reading the recent past, not for exporting the archive.
+  const CAP = 40, LOG_MAX = 200;
+  let log = [];
+  runs.slice().reverse().forEach(r => {
+    if(log.length >= LOG_MAX) return;
+    log = log.concat(expandRun(r, CAP).reverse());
+  });
+  log = log.slice(0, LOG_MAX);
+
+  // the chips count the whole capped log, so a filter that empties the table
+  // still shows why -- 0 of that verdict, not a broken page
+  const counts = {all: log.length, ok:0, review:0, ng:0};
+  log.forEach(r => counts[r.verdict]++);
+  document.getElementById('ldVerdictChips').innerHTML = [
+    {k:'all', label:'All verdicts', c:''},
+    {k:'ok', label:'OK', c:' c-ok', dot:'var(--ok)'},
+    {k:'review', label:'Review', c:' c-review', dot:'var(--review)'},
+    {k:'ng', label:'Not okay', c:' c-ng', dot:'var(--ng)'},
+  ].map(o => `<button class="chip${o.c}${logVerdict === o.k ? ' on' : ''}" onclick="setLogVerdict('${o.k}')">`
+    + (o.dot ? `<span class="cdot" style="background:${o.dot}"></span>` : '')
+    + `${o.label} (${counts[o.k]})</button>`).join('');
+
+  if(logVerdict !== 'all') log = log.filter(r => r.verdict === logVerdict);
+  const logPages = Math.max(1, Math.ceil(log.length / PAGE));
+  logPage = Math.min(Math.max(0, logPage), logPages - 1);
+  const logSlice = log.slice(logPage * PAGE, logPage * PAGE + PAGE);
+
+  let rowsHtml = '', lastProduct = null;
+  logSlice.forEach(row => {
+    if(lastProduct && row.product !== lastProduct)
+      rowsHtml += `<tr class="event-row"><td colspan="6">&#9888; Product changed &rarr; ${lastProduct} (older rows below are ${row.product})</td></tr>`;
+    lastProduct = row.product;
+    rowsHtml += `<tr class="main-row">
+      <td class="log-time">${fmtStamp(row.at)}</td>
+      <td class="serial">${row.serial}</td>
+      <td>${row.product}</td>
+      <td><span class="status ${row.verdict}"><span class="sw"></span>${row.verdict === 'ng' ? 'Not okay' : row.verdict === 'ok' ? 'OK' : 'Review'}</span></td>
+      <td class="num">${row.conf.toFixed(2)}<div class="conf-bar"><div class="conf-fill" style="width:${Math.round(row.conf*100)}%"></div></div></td>
+      <td style="color:var(--sub);font-size:11.5px">${row.reason}</td>
+    </tr>`;
+  });
+  document.getElementById('ldLog').innerHTML = rowsHtml || `<tr><td colspan="6" class="cont">${
+    logVerdict === 'all' ? 'No inspections logged for this line in the range.'
+                         : 'No ' + (logVerdict === 'ng' ? 'not okay' : logVerdict) + ' verdicts in the latest ' + counts.all + ' inspections.'
+  }</td></tr>`;
+  document.getElementById('ldLogCount').textContent = counts.all
+    ? (logVerdict === 'all' ? `latest ${counts.all} of ${tt.toLocaleString()} inspections`
+                            : `${log.length} of the latest ${counts.all} inspections`) : '';
+  drawPager('ldLogPager', logPage, log.length, 'pageLog', 'inspections');
+}
+
+/* -------- Modify: line -> product -------- */
+function renderLineProducts(){
+  const rows = document.getElementById('lineProductRows');
+  if(!rows) return;
+  const cat = productCatalogue();
+  rows.innerHTML = Object.keys(LINES).map(lineName => {
+    const cur = LINES[lineName];
+    const curKey = productKey({name: cur.part, model: cur.model});
+    const opts = cat.map(p => {
+      const k = productKey(p);
+      const label = p.model ? p.name : p.name + ' (no model)';
+      return `<option value="${k}"${k === curKey ? ' selected' : ''}>${label}</option>`;
+    }).join('');
+    const meta = cur.model
+      ? `scored against <code>${cur.model}</code>`
+      : 'no model trained — this line cannot inspect';
+    return `
+      <div class="line-row">
+        <span class="name">${lineName}</span>
+        <select data-line="${lineName}" onchange="onLineProductPick(this)">${opts}</select>
+        <span class="meta${cur.model ? '' : ' warn'}">${meta}</span>
+      </div>`;
+  }).join('');
+}
+
+/* The select is only a proposal until it is confirmed -- a mis-click here would
+   send the line's parts to a different reference model, so nothing is applied
+   until the operator agrees to the swap. */
+let pendingLineChange = null;
+
+function onLineProductPick(sel){
+  const lineName = sel.dataset.line;
+  const cur = LINES[lineName];
+  const next = productCatalogue().find(p => productKey(p) === sel.value);
+  if(!next) return;
+  if(productKey(next) === productKey({name: cur.part, model: cur.model})) return;
+
+  pendingLineChange = {line: lineName, from: cur, to: next};
+  document.getElementById('lineProductBody').innerHTML = `
+    <div style="font-size:12.5px;color:var(--sub)">
+      ${lineName} will stop inspecting one product and start inspecting another.
+    </div>
+    <div class="swap">
+      <b>${cur.part}</b><span class="arrow">&rarr;</span><b>${next.name}</b>
+    </div>
+    <div style="font-size:11.5px;color:var(--sub)">
+      Reference model: <code>${cur.model || 'none'}</code> &rarr;
+      <code>${next.model || 'none'}</code>
+    </div>
+    ${next.model ? '' : `<div class="modal-warn">
+      <b>${next.name} has no trained model.</b> ${lineName} will have nothing to score
+      photos against until one is trained:
+      <code>python train.py --part &lt;id&gt; --images ../data/master/&lt;id&gt;</code>
+    </div>`}`;
+  document.getElementById('lineProductModal').classList.add('open');
+}
+
+function confirmLineProduct(){
+  if(!pendingLineChange) return;
+  const {line, to} = pendingLineChange;
+  LINES[line] = {part: to.name, model: to.model};
+  if(storedLines) delete storedLines[line];
+  pendingLineChange = null;
+  document.getElementById('lineProductModal').classList.remove('open');
+  saveLineProducts();
+  renderLineProducts();
+  // if the changed line is the one on screen, the header and the inspection
+  // panel have to follow it immediately -- that is the point of the feature
+  if(document.getElementById('lineSelect').value === line) onLineChange();
+}
+
+/* Cancel, close and overlay-click all land here: re-render so the select snaps
+   back to what the line is actually running. */
+function cancelLineProduct(){
+  pendingLineChange = null;
+  document.getElementById('lineProductModal').classList.remove('open');
+  renderLineProducts();
+}
+
+const VIEWS = ['overview','inspect','settings','modify','history','linedetail','defects','defectdetail'];
+
+const VIEW_TITLES = {
+  settings: 'System health',
+  modify: 'Modify',
+  history: 'History',
+  linedetail: 'History',
+  defects: 'Defect log',
+  defectdetail: 'Defect log',
+};
+
+function swapView(view){
+  const t = VIEW_TITLES[view];
+  document.getElementById('stageTitle').textContent = t || (DATA[currentCp] && DATA[currentCp].title) || '';
+  VIEWS.forEach(v => {
+    document.getElementById('view-' + v).style.display = v === view ? 'block' : 'none';
+  });
+  // History and the line detail carry their own checkpoint and date controls,
+  // so the shared selectbar would only be a second, disagreeing copy
+  const ownControls = ['history','linedetail','defects','defectdetail','settings'].includes(view);
+  document.querySelector('.selectbar').style.display = ownControls ? 'none' : 'flex';
+}
+
 function showNav(el, view){
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   el.classList.add('active');
-  ['overview','inspect','settings'].forEach(v => {
-    document.getElementById('view-' + v).style.display = v === view ? 'block' : 'none';
+  swapView(view);
+  // Modify lists every line for the checkpoint, so picking one line -- and the
+  // part that follows from it -- says nothing there. Date and Add products
+  // report on a shift's output, which Modify does not touch either.
+  const onModify = view === 'modify';
+  ['lineGrp','partGrp','dateGrp'].forEach(id => {
+    document.getElementById(id).style.display = onModify ? 'none' : 'flex';
   });
+  document.getElementById('addProductWrap').style.display = onModify ? 'none' : 'block';
   if(view === 'inspect') refreshParts();
+  if(view === 'modify'){ refreshParts(); renderLineProducts(); }
+  if(view === 'history') renderHistory();
+  if(view === 'defects') renderDefects();
+  if(view === 'settings') renderCameras();
 }
 
 /* -------- add products popover -------- */
@@ -735,41 +2212,152 @@ function submitAddProduct(){
   render(currentCp);
 }
 
-/* -------- defect logs modal -------- */
-function openDefectLogs(){
-  const d = DATA[currentCp];
-  const r = d.stats.review, n = d.stats.ng;
-  document.getElementById('defectLogsBody').innerHTML = `
-    <div class="log-block">
-      <div class="lb-head">Review queue — ${d.title}</div>
-      <div class="lb-stats">
-        <div><span class="n">${r.total}</span><span class="l">Inspected</span></div>
-        <div class="approved"><span class="n">${r.approved}</span><span class="l">Approved</span></div>
-        <div class="rejected"><span class="n">${r.rejected}</span><span class="l">Rejected</span></div>
-      </div>
-    </div>
-    <div class="log-block">
-      <div class="lb-head">Not okay queue — ${d.title}</div>
-      <div class="lb-stats">
-        <div><span class="n">${n.total}</span><span class="l">Inspected</span></div>
-        <div class="approved"><span class="n">${n.approved}</span><span class="l">Approved</span></div>
-        <div class="rejected"><span class="n">${n.rejected}</span><span class="l">Rejected</span></div>
-      </div>
-    </div>`;
-  document.getElementById('defectLogsModal').classList.add('open');
+/* -------- cameras -------- */
+/* One camera per line per checkpoint. Checkpoint 1 shoots the component before
+   stitching, checkpoint 2 the finished assembly, so a line appears twice with
+   two different cameras. */
+const CAM_CPS = [
+  {id:'cp1', label:'Checkpoint 1', prefix:'CP1', sub:'10.20.4'},
+  {id:'cp2', label:'Checkpoint 2', prefix:'CP2', sub:'10.20.5'},
+];
+
+function renderCameras(){
+  const lines = Object.keys(LINES);
+  let html = '', n = 0, down = 0;
+  CAM_CPS.forEach(cp => {
+    lines.forEach((line, i) => {
+      const num = i + 1;
+      const r = rng(hash(cp.id + line + 'cam'));
+      const roll = r();
+      // one camera degraded, one offline, the rest fine -- deterministic, so the
+      // table does not shuffle its own faults on every reload
+      const state = roll > 0.93 ? 'ng' : roll > 0.82 ? 'review' : 'ok';
+      const label = state === 'ok' ? 'Online' : state === 'review' ? 'Degraded' : 'Offline';
+      const lag = state === 'ok' ? Math.floor(r() * 900) + 60
+                : state === 'review' ? Math.floor(r() * 9000) + 2000 : 0;
+      n++; if(state !== 'ok') down++;
+      html += `<tr class="main-row">
+        <td>${i === 0 ? `<b>${cp.label}</b>` : '<span class="cont">↳</span>'}</td>
+        <td><b>${line}</b></td>
+        <td class="serial">${cp.prefix}-CAM-${String(num).padStart(2, '0')}</td>
+        <td class="log-time">${cp.sub}.${20 + num}</td>
+        <td class="log-time">${num % 2 ? '2592 × 1944' : '1920 × 1080'}</td>
+        <td class="log-time">${state === 'ng' ? '—' : lag + ' ms ago'}</td>
+        <td><span class="status ${state}"><span class="sw"></span>${label}</span></td>
+      </tr>`;
+    });
+  });
+  document.getElementById('camBody').innerHTML = html;
+  document.getElementById('camCount').textContent =
+    `${n} cameras · ${down ? down + ' needing attention' : 'all online'}`;
 }
-function closeDefectLogs(){
-  document.getElementById('defectLogsModal').classList.remove('open');
+
+/* -------- "what is this section?" -------- */
+const INFO = {
+  history: {
+    title: 'History — what this section does',
+    body: `
+      <p>The record of <b>everything the lines inspected</b>, good and bad, over a
+         period you choose. Use it to see output and quality trend together.</p>
+      <h4>The controls</h4>
+      <ul>
+        <li><b>Checkpoint</b> — which inspection point on the floor you are looking at.</li>
+        <li><b>Date</b> — Today, this week, this month, or a custom from/to. The chart
+            re-buckets itself as the span grows: hourly for a day or two, then daily,
+            weekly, monthly — so the axis stays readable at any range.</li>
+      </ul>
+      <h4>The chart</h4>
+      <ul>
+        <li>Column height is <b>products inspected</b>, split into
+            <b>OK</b>, <b>Review</b> and <b>Not okay</b>.</li>
+        <li>Hover a column for the counts, each one's share of that column, and
+            that column's share of the whole range.</li>
+        <li>The two icons switch between <b>stacked bars</b> (how many, and the mix)
+            and <b>lines</b> (is review trending up).</li>
+      </ul>
+      <h4>The table</h4>
+      <ul>
+        <li>One row per <b>product run</b> — an uninterrupted stretch of one line
+            inspecting one product, with the times it ran from and to.</li>
+        <li>If a line changed product mid-range, each product gets its own row and
+            the line gets a subtotal.</li>
+        <li>Click a <b>line name</b> to open that line on its own: totals, its runs,
+            and the per-part inspection log with verdicts and confidence.</li>
+      </ul>`
+  },
+  defects: {
+    title: 'Defect log — what this section does',
+    body: `
+      <p>The same parts as History, but <b>only the ones inspection stopped on</b> —
+         review and not okay. Good parts never appear here. It answers what was
+         flagged, on which line, and what the operators then did with it.</p>
+      <h4>The controls</h4>
+      <ul>
+        <li><b>Checkpoint</b> and <b>Date</b> work exactly as in History.</li>
+        <li><b>Stage</b> narrows what counts as flagged: review and not okay together,
+            or either one alone. The table's columns follow this choice.</li>
+      </ul>
+      <h4>The chart</h4>
+      <ul>
+        <li>Column height is <b>parts flagged</b>, split by what happened to them:
+            <b>Accepted</b> back into stock, or <b>Rejected</b>.</li>
+        <li>Hover for counts and shares; the icons switch stacked bars and lines.</li>
+      </ul>
+      <h4>The table</h4>
+      <ul>
+        <li>One row per <b>line</b>: how many it flagged, the review / not-okay split,
+            and how many were accepted versus rejected, with percentages.</li>
+        <li>Accepted plus rejected always equals flagged.</li>
+        <li>Click a <b>line name</b> for its flagged items one by one — time, serial,
+            product, stage, disposition and confidence — filterable by disposition.</li>
+      </ul>`
+  }
+};
+
+function openInfo(which){
+  const info = INFO[which];
+  document.getElementById('infoTitle').textContent = info.title;
+  document.getElementById('infoBody').innerHTML = info.body;
+  document.getElementById('infoModal').classList.add('open');
 }
-document.getElementById('defectLogsModal').addEventListener('click', (e)=>{
-  if(e.target.id === 'defectLogsModal') closeDefectLogs();
+function closeInfo(){ document.getElementById('infoModal').classList.remove('open'); }
+document.getElementById('infoModal').addEventListener('click', e => {
+  if(e.target.id === 'infoModal') closeInfo();
+});
+
+document.getElementById('lineProductModal').addEventListener('click', (e)=>{
+  if(e.target.id === 'lineProductModal') cancelLineProduct();
 });
 document.addEventListener('click', (e)=>{
   const wrap = document.querySelector('.addproduct-wrap');
   if(wrap && !wrap.contains(e.target)) document.getElementById('addProductPop').classList.remove('open');
 });
 
+/* The mock parts carry no timestamps; stamp them once, newest first, so the
+   waiting clocks start from something plausible instead of zero. */
+(function stampParts(){
+  const now = Date.now();
+  Object.keys(DATA).forEach(cp => {
+    (DATA[cp].parts || []).forEach((p, i) => {
+      if(!p.at) p.at = new Date(now - (i * 47 + 12) * 1000);
+      if(p.disp === undefined) p.disp = null;
+    });
+  });
+})();
+
+loadLineProducts();
 onLineChange();
+// the chart is drawn at the container's measured width, so it has to be redrawn
+// when that width changes
+let histResize;
+window.addEventListener('resize', () => {
+  clearTimeout(histResize);
+  histResize = setTimeout(() => {
+    if(document.getElementById('view-history').style.display !== 'none') renderHistory();
+    else if(document.getElementById('view-linedetail').style.display !== 'none') renderLineDetail();
+  }, 150);
+});
+renderLineProducts();
 render('cp1');
 
 /* =======================================================================
@@ -801,6 +2389,10 @@ async function refreshParts(){
     const prev = sel.value;
     sel.innerHTML = parts.map(p => `<option value="${p.id}">${p.id}</option>`).join('');
     window.__parts = parts;
+    // a model trained since load is both a product to choose from and possibly
+    // the one a stored assignment was waiting on
+    applyStoredLines();
+    renderLineProducts();
     // keep an explicit choice, otherwise follow the line
     if(parts.some(p => p.id === prev)){ sel.value = prev; showModelInfo(); }
     else applyLineModel();
@@ -930,7 +2522,8 @@ function feedIntoLine(r){
   d.inspected++;
   if(result === 'ok') d.ok++;
   if(result === 'ng') d.ng++;
-  d.parts.unshift({serial:r.serial, conf:r.confidence, result, reason:r.reason, img:true});
+  d.parts.unshift({serial:r.serial, conf:r.confidence, result, reason:r.reason, img:true,
+                   at: new Date(), disp:null});
   d.parts = d.parts.slice(0, 12);
   if(result === 'review'){
     d.queue.unshift({serial:r.serial, meta:r.reason, wait:'0s', conf:r.confidence, reason:r.reason, img:true});
