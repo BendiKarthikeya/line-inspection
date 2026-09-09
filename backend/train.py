@@ -17,9 +17,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from inspector import (VALID_EXT, FeatureExtractor, Model, Roi, image_score,
-                       load_image, part_descriptors, patch_distances, robust_z,
-                       score_against, signature, hole_metrics)
+from inspector import (VALID_EXT, FeatureExtractor, Model, Roi, contrast_map,
+                       image_score, load_image, part_descriptors, patch_distances,
+                       robust_z, score_against, signature, hole_metrics)
 
 MIN_TO_RUN, MIN_RECOMMENDED = 4, 20
 
@@ -95,6 +95,13 @@ def main():
     ap.add_argument("--augment", action="store_true",
                     help="add rotated/mirrored copies of each master image to the bank, "
                          "so orientation differences stop reading as defects")
+    ap.add_argument("--contrast", action="store_true",
+                    help="score each patch against the photo's own typical distance "
+                         "instead of in absolute terms. Cancels a uniform shift from "
+                         "lighting or camera distance, so a small local defect is not "
+                         "outscored by a clean part shot in worse light. Use for small "
+                         "marks under uncontrolled lighting; not for defects that "
+                         "cover much of the part, which move the median themselves")
     ap.add_argument("--normalize", action="store_true",
                     help="cut the part out of the background, straighten and rescale it "
                          "(use for handheld shots; unnecessary with a fixed camera)")
@@ -150,7 +157,8 @@ def main():
         # drop every variant of image i, or it would match its own rotation
         mask = np.ones(n_img * per_img_patches, dtype=bool)
         mask[i * per_img_patches:(i + 1) * per_img_patches] = False
-        loo.append(image_score(patch_distances(feats[i, 0], flat[mask])))
+        d = patch_distances(feats[i, 0], flat[mask])
+        loo.append(image_score(contrast_map(d) if args.contrast else d))
         print(f"  leave-one-out {i + 1}/{n_img}", end="\r")
     loo = np.array(loo)
 
@@ -228,10 +236,10 @@ def main():
             if len(flat) > args.bank_size else np.arange(len(flat)))
     model = Model(bank=np.ascontiguousarray(flat[keep]), cal=cal, roi=roi,
                   grid=fx.grid, normalize=args.normalize,
-                  shapes=shapes, shape_cal=shape_cal,
+                  contrast=args.contrast, shapes=shapes, shape_cal=shape_cal,
                   contours=contours, contour_cal=contour_cal, hole_cal=hole_cal,
                   meta={"part": args.part, "n_master": n_img, "augment": args.augment,
-                        "normalize": args.normalize,
+                        "normalize": args.normalize, "contrast": args.contrast,
                         "trained": time.strftime("%Y-%m-%d %H:%M"),
                         "source": str(Path(args.images).resolve())})
     if args.calibrate_ok:

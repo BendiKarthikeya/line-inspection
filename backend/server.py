@@ -32,6 +32,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
 
 _fx: FeatureExtractor | None = None
 _models: dict[str, Model] = {}
+_stamps: dict[str, int] = {}          # mtime of the .npz each cached model came from
 _counter = {"n": 0}
 
 
@@ -43,11 +44,20 @@ def extractor() -> FeatureExtractor:
 
 
 def get_model(part: str) -> Model:
-    if part not in _models:
-        path = MODELS_DIR / f"{part}.npz"
-        if not path.exists():
-            raise HTTPException(404, f"No trained model for '{part}'. Run train.py first.")
+    """Cached, but reloaded whenever the .npz is rewritten.
+
+    Retraining is a normal part of using this, and a server holding the model it
+    loaded at boot silently serves the old thresholds -- the numbers on screen
+    stop matching the numbers train.py just printed, with nothing to indicate it.
+    """
+    path = MODELS_DIR / f"{part}.npz"
+    if not path.exists():
+        raise HTTPException(404, f"No trained model for '{part}'. Run train.py first.")
+    stamp = path.stat().st_mtime_ns
+    cached = _models.get(part)
+    if cached is None or _stamps.get(part) != stamp:
         _models[part] = Model.load(path)
+        _stamps[part] = stamp
     return _models[part]
 
 
@@ -137,6 +147,8 @@ async def inspect(part: str = Form(...), file: UploadFile = File(...)):
         "hole_sigma": (None if r["hole_sigma"] is None or not r["hole_sigma"] < 1e9
                        else round(r["hole_sigma"], 2)),
         "texture_confidence": round(r["texture_confidence"], 3),
+        "severity": round(r["severity"], 2),
+        "affected_pct": round(100 * r["affected_frac"], 2),
         "reason": reason_for(r),
         "heatmap": heatmap_overlay(shown, r["anomaly_map"], model),
         "image": to_data_url(shot),
@@ -159,4 +171,7 @@ def reason_for(r: dict) -> str:
 
 @app.get("/")
 def ui():
-    return FileResponse(UI_FILE)
+    # No caching: the dashboard is edited in place and a browser holding an old
+    # copy silently scans against whatever model that copy selected. That is how
+    # an Airbag photo got scored against the sponge model.
+    return FileResponse(UI_FILE, headers={"Cache-Control": "no-store, must-revalidate"})
