@@ -137,29 +137,7 @@
   .detail-conf .conf-fill.ok{background:var(--ok);}
   .detail-conf .conf-fill.review{background:var(--review);}
   .detail-conf .conf-fill.ng{background:var(--ng);}
-  .sup-name{font-weight:700;}
-  .sup-id{font-size:10.5px;color:var(--sub);margin-top:2px;font-variant-numeric:tabular-nums;}
-  td.unassigned{color:var(--ng);font-style:italic;}
   .serial-stamp{font-size:10.5px;color:var(--sub);margin-top:3px;font-variant-numeric:tabular-nums;}
-
-  /* measurements: a dense numeric table, so every column that holds a number is
-     tabular-figure aligned -- a decimal point that wanders is unreadable at a
-     glance, which is the only way an operator ever reads this */
-  .dims-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;
-    padding:14px 16px 0;border-top:1px solid var(--line);margin-top:4px;}
-  .dims-head h3{font-size:12px;font-weight:700;margin:0;letter-spacing:.02em;}
-  .dims-note{font-size:11px;color:var(--sub);}
-  table.dims{width:100%;border-collapse:collapse;font-size:11.5px;}
-  table.dims th,table.dims td{padding:6px 16px;text-align:left;
-    border-bottom:1px solid var(--line);}
-  table.dims th{font-size:10px;font-weight:600;color:var(--sub);text-transform:uppercase;
-    letter-spacing:.04em;}
-  table.dims .n{text-align:right;font-variant-numeric:tabular-nums;}
-  table.dims tr:last-child td{border-bottom:none;}
-  td.dev-out{color:var(--ng);font-weight:700;}
-  .dim-bad{color:var(--ng);font-weight:600;}
-  .dim-watch{color:var(--review);font-weight:600;}
-  .dim-ok{color:var(--sub);}
 
   .wait{
     display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--review);
@@ -488,7 +466,6 @@
       <div class="nav-label">Records</div>
       <div class="nav-item" onclick="showNav(this,'history')"><span class="nav-dot"></span> History</div>
       <div class="nav-item" onclick="showNav(this,'defects')"><span class="nav-dot"></span> Defect log</div>
-      <div class="nav-item" onclick="showNav(this,'supervisors')"><span class="nav-dot"></span> Supervisor</div>
     </div>
     <div class="nav-group">
       <div class="nav-label">System</div>
@@ -640,21 +617,9 @@
                 </div>
                 <div class="bigbar"><span id="verdictBar"></span></div>
                 <div class="why" id="verdictWhy"></div>
+                <div class="why" id="verdictSeverity" style="display:none"></div>
                 <div class="facts" id="verdictFacts"></div>
               </div>
-            </div>
-            <div id="verdictDims" style="display:none">
-              <div class="dims-head">
-                <h3>Measurements</h3>
-                <span class="dims-note" id="dimsNote"></span>
-              </div>
-              <table class="dims">
-                <thead><tr>
-                  <th>Dimension</th><th class="n">Measured</th><th class="n">Master</th>
-                  <th class="n">Deviation</th><th class="n">% of limit</th><th>Status</th>
-                </tr></thead>
-                <tbody id="dimsBody"></tbody>
-              </table>
             </div>
           </div>
         </div>
@@ -915,19 +880,6 @@
           <tbody id="ddLog"></tbody>
         </table>
         <div class="pager" id="ddLogPager"></div>
-      </div>
-    </div>
-
-    <div class="content" id="view-supervisors">
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Supervisors by checkpoint and line</h2>
-          <span class="count" id="supCount"></span>
-        </div>
-        <table class="grid">
-          <thead><tr><th>Checkpoint</th><th>Line</th><th>Appointed supervisor</th></tr></thead>
-          <tbody id="supBody"></tbody>
-        </table>
       </div>
     </div>
 
@@ -2203,7 +2155,7 @@ function cancelLineProduct(){
   renderLineProducts();
 }
 
-const VIEWS = ['overview','inspect','settings','modify','history','linedetail','defects','defectdetail','supervisors'];
+const VIEWS = ['overview','inspect','settings','modify','history','linedetail','defects','defectdetail'];
 
 const VIEW_TITLES = {
   settings: 'System health',
@@ -2212,7 +2164,6 @@ const VIEW_TITLES = {
   linedetail: 'History',
   defects: 'Defect log',
   defectdetail: 'Defect log',
-  supervisors: 'Supervisor',
 };
 
 function swapView(view){
@@ -2223,7 +2174,7 @@ function swapView(view){
   });
   // History and the line detail carry their own checkpoint and date controls,
   // so the shared selectbar would only be a second, disagreeing copy
-  const ownControls = ['history','linedetail','defects','defectdetail','settings','supervisors'].includes(view);
+  const ownControls = ['history','linedetail','defects','defectdetail','settings'].includes(view);
   document.querySelector('.selectbar').style.display = ownControls ? 'none' : 'flex';
 }
 
@@ -2244,7 +2195,6 @@ function showNav(el, view){
   if(view === 'history') renderHistory();
   if(view === 'defects') renderDefects();
   if(view === 'settings') renderCameras();
-  if(view === 'supervisors') renderSupervisors();
 }
 
 /* -------- add products popover -------- */
@@ -2260,41 +2210,6 @@ function submitAddProduct(){
   input.value = "";
   toggleAddProduct();
   render(currentCp);
-}
-
-/* -------- supervisors -------- */
-/* Who answers for each line at each checkpoint. Placeholder roster until it
-   comes from the plant's HR / shift system -- edit the names here. A line
-   missing from a checkpoint shows as unassigned rather than silently vanishing. */
-const SUPERVISOR_CPS = [
-  {id:'cp1', label:'Checkpoint 1 — Pre-Stitch Component'},
-  {id:'cp2', label:'Checkpoint 2 — End of Line Assembly'},
-];
-const SUPERVISORS = {
-  cp1: {'Line 1': {name:'R. Kulkarni', id:'EMP-1041'}, 'Line 2': {name:'S. Patil',   id:'EMP-1057'},
-        'Line 3': {name:'A. Deshmukh', id:'EMP-1063'}, 'Line 4': {name:'P. Jadhav',  id:'EMP-1072'}},
-  cp2: {'Line 1': {name:'M. Shinde',   id:'EMP-1088'}, 'Line 2': {name:'K. Pawar',   id:'EMP-1094'},
-        'Line 3': {name:'V. More',     id:'EMP-1102'}, 'Line 4': {name:'N. Gaikwad', id:'EMP-1115'}},
-};
-
-function renderSupervisors(){
-  const lines = Object.keys(LINES);
-  let html = '', assigned = 0, total = 0;
-  SUPERVISOR_CPS.forEach(cp => {
-    lines.forEach((line, i) => {
-      const sup = (SUPERVISORS[cp.id] || {})[line];
-      total++; if(sup) assigned++;
-      html += `<tr class="main-row">
-        ${i === 0 ? `<td rowspan="${lines.length}" style="vertical-align:top"><b>${cp.label}</b></td>` : ''}
-        <td><b>${line}</b></td>
-        ${sup ? `<td><div class="sup-name">${sup.name}</div><div class="sup-id">${sup.id}</div></td>`
-              : '<td class="unassigned">Not assigned</td>'}
-      </tr>`;
-    });
-  });
-  document.getElementById('supBody').innerHTML = html;
-  document.getElementById('supCount').textContent =
-    `${assigned} of ${total} lines covered · ${SUPERVISOR_CPS.length} checkpoints`;
 }
 
 /* -------- cameras -------- */
@@ -2539,52 +2454,6 @@ function showShot(which){
   el.style.height = (b[3] * 100) + '%';
 }
 
-/* -------- measurements -------- */
-/* Shown on every scan, pass or fail. The whole point of measuring is to watch
-   drift arrive; a number that only appears once the part is already bad is too
-   late to be worth printing. */
-function renderDims(m){
-  const wrap = document.getElementById('verdictDims');
-  if(!m || !m.rows || !m.rows.length){ wrap.style.display = 'none'; return; }
-  wrap.style.display = 'block';
-
-  /* "rel" means the model has no scale, so every length is divided by the square
-     root of the part's area -- proportions, not size. Saying so matters: an
-     operator who reads these as millimetres would be out by whatever the camera
-     distance happened to be. */
-  const rel = m.unit !== 'mm';
-  const u = rel ? '' : ' mm';
-  const notes = [];
-  notes.push(rel ? 'relative units — no scale calibrated, so proportions only'
-                 : `millimetres — ${m.scale || 'calibrated'}`);
-  if(m.rectified) notes.push('camera tilt corrected');
-  if(!m.enforced) notes.push('report-only: measurements do not affect the verdict yet');
-  document.getElementById('dimsNote').textContent = notes.join(' · ');
-
-  /* "% of limit" is how far through the reject band the dimension sits, the same
-     way the surface check already reports itself. A plain in/out column hid
-     everything in between: a hole 15% oversize is most of the way to a reject and
-     used to read exactly like a perfect one. */
-  const STATUS = {
-    out:   ['dim-bad',   x => x.tol == null ? 'outside master spread' : `outside ±${x.tol}${u}`],
-    watch: ['dim-watch', () => 'drifting'],
-    ok:    ['dim-ok',    () => 'in band'],
-  };
-  document.getElementById('dimsBody').innerHTML = m.rows.map(x => {
-    const [cls, label] = STATUS[x.status] || STATUS.ok;
-    const dev = (x.dev >= 0 ? '+' : '') + x.dev.toFixed(3)
-      + (x.dev_pct === null ? '' : ` (${x.dev_pct >= 0 ? '+' : ''}${x.dev_pct.toFixed(1)}%)`);
-    return `<tr>
-      <td>${x.name}</td>
-      <td class="n">${x.value.toFixed(3)}${u}</td>
-      <td class="n">${x.master.toFixed(3)}${u}</td>
-      <td class="n ${x.status === 'out' ? 'dev-out' : ''}">${dev}</td>
-      <td class="n ${cls}">${x.limit_pct}%</td>
-      <td class="${cls}">${label(x)}</td>
-    </tr>`;
-  }).join('');
-}
-
 function renderVerdict(r){
   const cls = CLS[r.verdict];
   document.getElementById('verdictPanel').style.display = 'block';
@@ -2596,20 +2465,38 @@ function renderVerdict(r){
   document.getElementById('verdictConf').textContent = r.confidence.toFixed(2);
   document.getElementById('verdictBar').style.width = (r.confidence * 100) + '%';
   document.getElementById('verdictWhy').textContent = r.reason;
-  /* The severity readout that used to sit here is off for now. It is being folded
-     into a single written reason that combines the measurements with what kind of
-     fault the part has -- cut, stain, scratch -- rather than standing alone as a
-     paragraph of percentages. `severity` and `affected_pct` are still on every
-     /api/inspect response, so nothing needs re-plumbing when that lands. */
-  renderDims(r.measurements);
+  /* Confidence is clipped at both ends, and its lower anchor is the MEDIAN of the
+     good calibration parts -- so half of all good parts read exactly 1.00 and any
+     clear defect reads exactly 0.00. That is correct, but it means the headline
+     number is mostly 1.00 or 0.00 in normal use and cannot separate a marginal part
+     from a comfortable one. Severity is the same measurement before clipping, so it
+     keeps moving across the whole range; show it on every scan, pass or fail. */
+  const sev = document.getElementById('verdictSeverity');
+  if(r.severity === undefined){
+    sev.style.display = 'none';
+  }else{
+    sev.style.display = 'block';
+    // a part better than the median good one scores below zero; floor it, since
+    // "-43% of the limit" reads as a fault rather than as a very clean part
+    const pct = Math.max(0, Math.round(r.severity * 100));
+    sev.innerHTML = r.verdict === 'OK'
+      ? `Worst region is at <b>${pct}%</b> of the reject limit`
+        + (r.affected_pct > 0 ? `; <b>${r.affected_pct.toFixed(1)}%</b> of the part is past it` : '')
+        + `. <span style="color:var(--sub)">Below 100% is a pass. Confidence pins at 1.00 `
+        + `for any part at or better than a typical good one, so watch this number instead `
+        + `to see drift coming.</span>`
+      : `Worst region is at <b>${pct}%</b> of the reject limit — <b>${r.severity.toFixed(2)}×</b> `
+        + `across the normal band; <b>${r.affected_pct.toFixed(1)}%</b> of the part is past it. `
+        + `<span style="color:var(--sub)">Confidence is how sure the model is that the whole `
+        + `part is good, not how much of it looks good — one bad region is enough, so it `
+        + `bottoms out at 0.00 well before the whole part is bad.</span>`;
+  }
   const outline = r.outline_confidence === null || r.outline_confidence === undefined
     ? 'n/a' : r.outline_confidence.toFixed(2);
   document.getElementById('verdictFacts').innerHTML =
     `<span>part <b>${r.part}</b></span>` +
     `<span>surface <b>${(r.texture_confidence ?? 0).toFixed(2)}</b></span>` +
     `<span>outline <b>${outline}</b></span>` +
-    (r.dimension_confidence !== null && r.dimension_confidence !== undefined
-      ? `<span>dimension <b>${r.dimension_confidence.toFixed(2)}</b></span>` : '') +
     (r.failed ? `<span>failed on <b>${r.failed}</b></span>` : '') +
     `<span>latency <b>${r.latency_ms} ms</b></span>` +
     `<span>file <b>${r.filename}</b></span>`;
