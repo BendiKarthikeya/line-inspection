@@ -578,7 +578,8 @@ class Model:
                  normalize: bool = False, shapes: np.ndarray | None = None,
                  shape_cal: dict | None = None, contours: np.ndarray | None = None,
                  contour_cal: dict | None = None, hole_cal: dict | None = None,
-                 contrast: bool = False):
+                 contrast: bool = False, dim_cal: dict | None = None,
+                 station: dict | None = None):
         self.bank, self.cal, self.roi, self.grid, self.meta = bank, cal, roi, grid, meta
         self.normalize = normalize
         self.contrast = contrast        # score each patch against this photo's own
@@ -588,6 +589,10 @@ class Model:
         self.contours = contours        # (M, N, 2) normalised outlines of the good parts
         self.contour_cal = contour_cal
         self.hole_cal = hole_cal        # punched-hole size across the good parts
+        self.dim_cal = dim_cal          # measured size of the good parts, in mm or px
+        self.station = station          # camera calibration: scale, and the warp that
+                                        # squares up a tilted view. Belongs to the LINE,
+                                        # not the part -- every part on that line shares it
 
     # ---- persistence ----
     def save(self, path: Path):
@@ -605,6 +610,7 @@ class Model:
                 "normalize": self.normalize, "contrast": self.contrast,
                 "shape_cal": self.shape_cal,
                 "contour_cal": self.contour_cal, "hole_cal": self.hole_cal,
+                "dim_cal": self.dim_cal, "station": self.station,
             })),
         )
 
@@ -618,7 +624,10 @@ class Model:
                    side.get("shape_cal"),
                    z["contours"] if "contours" in z.files else None,
                    side.get("contour_cal"), side.get("hole_cal"),
-                   side.get("contrast", False))
+                   side.get("contrast", False),
+                   # absent from every model trained before measurement existed;
+                   # those keep working, with the dimension check simply off
+                   side.get("dim_cal"), side.get("station"))
 
     # ---- inference ----
     def score(self, img: Image.Image, fx: FeatureExtractor):
@@ -693,6 +702,82 @@ class Model:
         lo, hi = self.hole_cal["conf_lo"], self.hole_cal["conf_hi"]
         return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
 
+    # ---- dimensions ----
+    def measure(self, img: Image.Image) -> dict | None:
+        """Measure the part and compare every dimension against the masters.
+
+        Answers a question none of the other checks can. Texture scoring
+        normalises size away on purpose, so a part built 10% too small matches
+        the bank perfectly and passes -- the patches all look right, there are
+        just fewer of them. Only measuring catches that.
+        """
+        from measure import measure_part, prepare, shape_ratios, to_mm  # avoids a cycle
+
+        if not self.dim_cal:
+            return None
+        view, px_per_mm = prepare(img, self.station)
+        m = measure_part(view, self.dim_cal.get("datum_offset"))
+        if m is None:
+            return None
+
+        # "mm" needs a calibrated station. "ratio" is every length over sqrt(area),
+        # which cancels camera distance exactly -- it cannot see a part that is
+        # uniformly the wrong size, but it catches one of the wrong shape, and it
+        # needs no calibration at all.
+        unit = self.dim_cal.get("unit", "ratio")
+        if unit == "mm":
+            if not px_per_mm:
+                return None
+            vals = to_mm(m, px_per_mm)
+        else:
+            vals = shape_ratios(m)
+
+        out, worst = {}, 0.0
+        for name, ref in self.dim_cal.get("features", {}).items():
+            v = vals.get(name)
+            if v is None:
+                continue
+            dev = v - ref["median"]
+            sigma = max(ref.get("sigma", 0.0), abs(ref["median"]) * 1e-4, 1e-9)
+            z = abs(dev) / sigma
+            worst = max(worst, z)
+            tol = ref.get("tol")
+            sens = self.dim_cal.get("sensitivity", 4.0)
+
+            # How far through the reject band this dimension sits, as a
+            # percentage. The dashboard already reports the surface check this
+            # way ("worst region is at 47% of the reject limit"), and a bare
+            # in/out verdict hides everything that matters in between: a hole 15%
+            # oversize is most of the way to rejection and reads identically to a
+            # perfect one if all you print is "in band".
+            limit = abs(dev) / tol if tol is not None else z / max(sens, 1e-9)
+            out[name] = {
+                "value": float(v), "master": float(ref["median"]),
+                "dev": float(dev),
+                "dev_pct": float(100 * dev / ref["median"]) if ref["median"] else None,
+                "sigma": float(z), "tol": tol,
+                "limit_pct": float(100 * limit),
+                # in-spec is the drawing's call where a tolerance was supplied;
+                # where it was not, the masters' own spread is the only band there
+                # is. "watch" is the half of the band nearest the limit -- drift
+                # worth seeing before it becomes a reject.
+                "status": "out" if limit > 1.0 else "watch" if limit > 0.5 else "ok",
+            }
+        return {"unit": unit, "px_per_mm": px_per_mm, "features": out,
+                "worst_sigma": float(worst), "n_holes": m.get("n_holes"),
+                "rectified": bool(self.station)}
+
+    def dimension_confidence(self, meas: dict | None) -> float | None:
+        """None when the check is report-only -- the measurements are still
+        returned and shown, they just do not get a vote in the verdict."""
+        if not meas or not meas["features"] or not self.dim_cal:
+            return None
+        if not self.dim_cal.get("enforce", False):
+            return None
+        lo, hi = self.dim_cal.get("conf_lo", 1.0), self.dim_cal.get("conf_hi", 5.0)
+        return float(np.clip(1.0 - (meas["worst_sigma"] - lo) / max(hi - lo, 1e-6),
+                             0.0, 1.0))
+
     def confidence(self, score: float) -> float:
         """Map raw anomaly distance -> 0..1 confidence that the part is good."""
         lo, hi = self.cal["conf_lo"], self.cal["conf_hi"]
@@ -742,16 +827,23 @@ class Model:
         out_conf = self.outline_confidence(out_score)
         hole_sig, hole_ratio, hole_box = self.hole_score(raw)
         hole_conf = self.hole_confidence(hole_sig)
+        meas = self.measure(raw)
+        dim_conf = self.dimension_confidence(meas)
 
-        # three independent ways to be wrong; a part has to clear all of them
+        # four independent ways to be wrong; a part has to clear all of them
         conf, failed = tex_conf, "surface"
-        for c, name in ((out_conf, "outline"), (hole_conf, "hole")):
+        for c, name in ((out_conf, "outline"), (hole_conf, "hole"),
+                        (dim_conf, "dimension")):
             if c is not None and c < conf:
                 conf, failed = c, name
 
-        # point at whichever check objected, in the original photo's pixels
+        # point at whichever check objected, in the original photo's pixels.
+        # A dimensional fault has no single place to point -- the part is the
+        # wrong size all over -- so it falls back to the surface hot spot.
         boxes = {"surface": self.surface_box(amap, tf, out_size, raw.size),
                  "outline": out_box, "hole": hole_box}
+        boxes["dimension"] = hole_box if meas and meas.get("features", {}).get(
+            "hole_d", {}).get("status") == "out" else boxes["surface"]
         box = boxes[failed] if self.verdict(conf) != "OK" else None
         box = _min_size(box, raw.size, frac=0.11)
 
@@ -768,5 +860,6 @@ class Model:
                 "outline_score": out_score, "outline_confidence": out_conf,
                 "outline_where": out_where, "hole_sigma": hole_sig,
                 "hole_ratio": hole_ratio, "hole_confidence": hole_conf,
+                "dimension_confidence": dim_conf, "measurements": meas,
                 "failed": failed, "defect_box": box, "raw_size": list(raw.size),
                 "verdict": self.verdict(conf), "anomaly_map": amap}
