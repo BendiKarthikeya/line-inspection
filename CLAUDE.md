@@ -8,6 +8,8 @@ verdict plus a map of *where* the anomaly is. FastAPI backend, single-file dashb
 
 ```
 backend/inspector.py   the detector: features, scoring, Model persistence
+backend/measure.py     dimensions: Feret sizes, holes, datum, mm conversion
+backend/calibrate.py   station calibration from one photo of an A4 sheet
 backend/train.py       build models/<part>.npz from good photos
 backend/evaluate.py    accuracy against labelled held-out photos
 backend/sensitivity.py threshold sweep when you have no defective photos
@@ -30,6 +32,14 @@ cd backend
 ../.venv/bin/python evaluate.py --part <id> \
     --ok ../data/test/ok/<id> --ng ../data/test/ng/<id>
 ../.venv/bin/uvicorn server:app --port 8000 --reload
+
+# measure a folder on the bench, no model needed
+../.venv/bin/python measure.py --images ../data/master/<id> --annotate ../out
+
+# one photo of a blank A4 sheet -> scale in mm + tilt correction, per LINE
+../.venv/bin/python calibrate.py --image <sheet>.jpg --out ../models/_station1.json
+../.venv/bin/python train.py --part <id> --images ../data/master/<id> \
+    --station ../models/_station1.json --tol feret_max=1.5 --tol hole_d=0.4
 ```
 
 `--part <id>` is also the model filename (`models/<id>.npz`) and the id the UI sends to
@@ -56,6 +66,45 @@ on `evaluate.py` against held-out photos, not on that table.
 artwork on a part with no punched hole and failed good parts on it (`--no-hole` fixed it).
 The outline check on a part whose outline cannot be defective only lowers good-part
 confidence (`--no-outline`). Disable a check that cannot see the defect you care about.
+
+## Measurement
+
+A fourth check, alongside surface, outline and hole. Texture scoring normalises
+size away on purpose, so a part built uniformly too small matches the bank
+perfectly — only measuring catches it.
+
+**Scale is a property of the capture, never of the part.** It is fixed once at
+train time and stored. Never rescale a part by its own dimension at inference:
+it would then measure its nominal size by construction and no size fault could
+ever be found again.
+
+Three scale states, in descending order of what they can tell you:
+
+- `--station` (from `calibrate.py`): millimetres, and camera tilt warped out.
+  The file belongs to the **line**, not the part — every part on that line uses
+  the same one. Re-shoot only if the camera moves.
+- `--ref-mm`: millimetres from one known master dimension. Fixes scale, not tilt.
+- neither: `unit: "ratio"` — every length over sqrt(area), so camera distance
+  cancels. Blind to a part uniformly the wrong size, but still catches a part
+  the wrong shape, and needs no calibration at all.
+
+**The dimension check disables itself when the masters cannot support it.**
+Training computes what fraction of the master photos its own band would reject;
+above 10% it stores `enforce: False`, measurements are still reported on every
+scan but get no vote in the verdict, and the reason is printed. That is a
+capture problem — handheld photos at varying distance disagree about the part's
+size far more than a real defect does. Reshoot on a fixed rig and retrain and it
+switches back on. `--enforce-dimensions` overrides, at the cost of false rejects.
+
+**Size comes from Feret diameters, not a bounding box.** On a curved part with no
+dominant axis the min-area box flips between hull edges and its length jumps 40%
+between two photos of the same part; Feret needs no orientation and held 1.2%
+across the sponge masters where the box managed 25%.
+
+**Never put the calibration sheet in an inspection frame.** `segment_part` finds
+the part as the largest high-contrast blob and would lock onto the paper instead,
+and the patch bank would learn it as normal texture. Shoot the sheet once with
+the parts off the table, then take it away.
 
 ## Scoring modes
 
