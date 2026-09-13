@@ -149,13 +149,16 @@
     padding:14px 16px 0;border-top:1px solid var(--line);margin-top:4px;}
   .dims-head h3{font-size:12px;font-weight:700;margin:0;letter-spacing:.02em;}
   .dims-note{font-size:11px;color:var(--sub);}
-  table.dims{width:100%;border-collapse:collapse;font-size:11.5px;}
-  table.dims th,table.dims td{padding:6px 16px;text-align:left;
-    border-bottom:1px solid var(--line);}
+
+  table.dims{width:calc(100% - 32px);margin:10px 16px 16px;border-collapse:collapse;
+    font-size:11.5px;border:1px solid var(--line-strong);}
+  table.dims th,table.dims td{padding:6px 12px;text-align:left;
+    border:1px solid var(--line-strong);}
+  table.dims thead th{background:var(--line);}
   table.dims th{font-size:10px;font-weight:600;color:var(--sub);text-transform:uppercase;
     letter-spacing:.04em;}
   table.dims .n{text-align:right;font-variant-numeric:tabular-nums;}
-  table.dims tr:last-child td{border-bottom:none;}
+
   td.dev-out{color:var(--ng);font-weight:700;}
   .dim-bad{color:var(--ng);font-weight:600;}
   .dim-watch{color:var(--review);font-weight:600;}
@@ -412,8 +415,12 @@
   /* plain cv2.rectangle(out, (x0,y0), (x1,y1), (255,0,0), 3) look: a hard red
      outline, nothing else -- no fill, no glow, no caption over the part */
   .shotwrap .box{
-    position:absolute;border:3px solid rgb(255,0,0);pointer-events:none;
+    position:absolute;border:2px solid rgb(255,0,0);pointer-events:none;box-sizing:border-box;
   }
+  .shotwrap .box.primary{border-width:3px;}
+  /* material that should be there and is not -- same red, dashed, so the two
+     read apart without putting a caption over the part */
+  .shotwrap .box.missing{border-style:dashed;}
   .shottabs{display:flex;gap:4px;margin-top:7px;}
   .shottabs button{
     flex:1;font-family:inherit;font-size:10px;padding:4px 0;border-radius:3px;
@@ -638,7 +645,7 @@
                      against image+tabs and the rectangle sat low on the part -->
                 <div class="shotimg">
                   <img class="shot" id="verdictShot" alt="inspected part, defect region boxed">
-                  <div class="box" id="verdictBox" style="display:none"></div>
+                  <div id="verdictBoxes"></div>
                 </div>
                 <div class="shottabs">
                   <button id="tabPhoto" class="on" onclick="showShot('photo')">Photo</button>
@@ -659,15 +666,17 @@
             <div id="verdictDims" style="display:none">
               <div class="dims-head">
                 <h3>Measurements</h3>
-                <span class="dims-note" id="dimsNote"></span>
               </div>
               <table class="dims">
                 <thead><tr>
-                  <th>Dimension</th><th class="n">Measured</th><th class="n">Master</th>
-                  <th class="n">Deviation</th><th class="n">% of limit</th><th>Status</th>
+                  <th>Dimension</th><th class="n" id="dimsHMeasured">Measured</th><th class="n" id="dimsHMaster">Master</th>
+                  <th class="n">Deviation</th>
+                  <th class="n" title="How much of the allowed deviation this part has used. 100% = reject.">Limit used</th>
+                  <th>Status</th>
                 </tr></thead>
                 <tbody id="dimsBody"></tbody>
               </table>
+
             </div>
           </div>
         </div>
@@ -2540,17 +2549,47 @@ function showShot(which){
   if(!r) return;
   document.getElementById('tabPhoto').classList.toggle('on', which === 'photo');
   document.getElementById('tabHeat').classList.toggle('on', which === 'heat');
-  document.getElementById('verdictShot').src = which === 'heat' ? r.heatmap : (r.image || r.heatmap);
+  const img = document.getElementById('verdictShot');
+  img.src = which === 'heat' ? r.heatmap : (r.image || r.heatmap);
 
-  const el = document.getElementById('verdictBox');
-  const b = r.defect_box;
-  if(which !== 'photo' || !b){ el.style.display = 'none'; return; }
-  el.style.display = 'block';
-  el.style.left   = (b[0] * 100) + '%';
-  el.style.top    = (b[1] * 100) + '%';
-  el.style.width  = (b[2] * 100) + '%';
-  el.style.height = (b[3] * 100) + '%';
+  /* One rectangle per defect. The backend returns every place worth pointing at
+     -- each cut in the edge, each separate stain, the hole -- instead of a single
+     box round whichever check happened to be least happy, which on the sponge
+     often meant a box on a perfectly good hole beside an unboxed cut.
+     Older responses only carry defect_box, so fall back to that. */
+  const layer = document.getElementById('verdictBoxes');
+  layer.innerHTML = '';
+  const list = r.defect_boxes && r.defect_boxes.length
+    ? r.defect_boxes : (r.defect_box ? [{box: r.defect_box, kind: 'surface'}] : []);
+  if(which !== 'photo' || !list.length) return;
+
+  const draw = () => {
+    const W = img.clientWidth, H = img.clientHeight;
+    if(!W || !H) return;
+    layer.innerHTML = '';
+    list.forEach((d, i) => {
+      let [x, y, w, h] = d.box.map((v, k) => v * (k % 2 ? H : W));
+      /* A nick a few pixels deep is sub-pixel on a 190px thumbnail. Grow it about
+         its own centre to stay visible -- in the browser, at display size, so the
+         coordinates the backend reports stay the true extent of the defect. */
+      const MIN = 12;
+      if(w < MIN){ x -= (MIN - w) / 2; w = MIN; }
+      if(h < MIN){ y -= (MIN - h) / 2; h = MIN; }
+      const el = document.createElement('div');
+      el.className = 'box' + (d.kind === 'missing' ? ' missing' : '') + (i === 0 ? ' primary' : '');
+      el.style.left = x + 'px'; el.style.top = y + 'px';
+      el.style.width = w + 'px'; el.style.height = h + 'px';
+      el.title = `${d.kind}${d.severity !== undefined ? ' · ' + d.severity.toFixed(1) + '× limit' : ''}`;
+      layer.appendChild(el);
+    });
+  };
+  // the photo may not have laid out yet on first render
+  if(img.complete && img.clientWidth) draw(); else img.onload = draw;
 }
+// boxes are placed in display pixels, so a resized window needs them redrawn
+window.addEventListener('resize', () => {
+  if(window.__shot) showShot(document.getElementById('tabHeat').classList.contains('on') ? 'heat' : 'photo');
+});
 
 /* -------- measurements -------- */
 /* Shown on every scan, pass or fail. The whole point of measuring is to watch
@@ -2561,29 +2600,20 @@ function renderDims(m){
   if(!m || !m.rows || !m.rows.length){ wrap.style.display = 'none'; return; }
   wrap.style.display = 'block';
 
-  /* "rel" means the model has no scale, so every length is divided by the square
-     root of the part's area -- proportions, not size. Saying so matters: an
-     operator who reads these as millimetres would be out by whatever the camera
-     distance happened to be. */
-  const rel = m.unit !== 'mm';
-  const u = rel ? '' : ' mm';
-  const notes = [];
-  notes.push(rel ? 'relative units — no scale calibrated, so proportions only'
-                 : `millimetres — ${m.scale || 'calibrated'}`);
-  /* Which reference the Master column holds. Worth stating: a drawing figure and
-     an average of twelve photos are very different things to be judged against. */
-  notes.push(m.n_spec ? `${m.n_spec} of ${m.rows.length} compared against the drawing`
-                      : 'compared against the average of the master photos');
-  if(m.rectified) notes.push('camera tilt corrected');
-  if(!m.enforced) notes.push('report-only: measurements do not affect the verdict yet');
-  document.getElementById('dimsNote').textContent = notes.join(' · ');
+  /* The unit goes in the column headers -- "Measured (mm)" -- so the numbers
+     stay clean. Rows in a different unit (area, or roundness which has none)
+     say so after their name. Without a scale lengths are multiples of the part's
+     own size, so the header says that instead of mm. */
+  const main = m.unit === 'mm' ? 'mm' : '× size';
+  document.getElementById('dimsHMeasured').textContent = `Measured (${main})`;
+  document.getElementById('dimsHMaster').textContent = `Master (${main})`;
 
   /* "% of limit" is how far through the reject band the dimension sits, the same
      way the surface check already reports itself. A plain in/out column hid
      everything in between: a hole 15% oversize is most of the way to a reject and
      used to read exactly like a perfect one. */
   const STATUS = {
-    out:   ['dim-bad',   x => x.tol == null ? 'outside master spread' : `outside ±${x.tol}${u}`],
+    out:   ['dim-bad',   x => x.tol == null ? 'outside master spread' : `outside ±${x.tol} ${x.unit}`],
     watch: ['dim-watch', () => 'drifting'],
     ok:    ['dim-ok',    () => 'in band'],
   };
@@ -2592,14 +2622,15 @@ function renderDims(m){
     const dev = (x.dev >= 0 ? '+' : '') + x.dev.toFixed(3)
       + (x.dev_pct === null ? '' : ` (${x.dev_pct >= 0 ? '+' : ''}${x.dev_pct.toFixed(1)}%)`);
     return `<tr>
-      <td>${x.name}</td>
-      <td class="n">${x.value.toFixed(3)}${u}</td>
-      <td class="n">${x.master.toFixed(3)}${u}</td>
+      <td>${x.name}${x.unit && x.unit !== main ? ` <span class="dim-ok">(${x.unit})</span>` : ''}</td>
+      <td class="n">${x.value.toFixed(3)}</td>
+      <td class="n">${x.master.toFixed(3)}</td>
       <td class="n ${x.status === 'out' ? 'dev-out' : ''}">${dev}</td>
       <td class="n ${cls}">${x.limit_pct}%</td>
       <td class="${cls}">${label(x)}</td>
     </tr>`;
   }).join('');
+
 }
 
 function renderVerdict(r){

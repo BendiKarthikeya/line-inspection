@@ -571,6 +571,20 @@ def contrast_map(dists: np.ndarray, floor: float = CONTRAST_FLOOR) -> np.ndarray
     return dists / max(float(np.median(dists)), floor)
 
 
+_SOURCE_OF = {"outline": "edge", "surface": "surface", "hole": "hole", "dimension": "edge"}
+
+
+def _overlap(a, b) -> float:
+    """Fraction of the SMALLER box covered by the other. A small box sitting
+    inside a big one is the same finding twice, however different their areas."""
+    x0, y0 = max(a[0], b[0]), max(a[1], b[1])
+    x1 = min(a[0] + a[2], b[0] + b[2])
+    y1 = min(a[1] + a[3], b[1] + b[3])
+    inter = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    small = min(a[2] * a[3], b[2] * b[3])
+    return inter / small if small > 0 else 0.0
+
+
 class Model:
     """A trained reference bank for one part type, plus its calibration."""
 
@@ -579,7 +593,8 @@ class Model:
                  shape_cal: dict | None = None, contours: np.ndarray | None = None,
                  contour_cal: dict | None = None, hole_cal: dict | None = None,
                  contrast: bool = False, dim_cal: dict | None = None,
-                 station: dict | None = None):
+                 station: dict | None = None, edge_refs: np.ndarray | None = None,
+                 edge_cal: dict | None = None):
         self.bank, self.cal, self.roi, self.grid, self.meta = bank, cal, roi, grid, meta
         self.normalize = normalize
         self.contrast = contrast        # score each patch against this photo's own
@@ -593,6 +608,8 @@ class Model:
         self.station = station          # camera calibration: scale, and the warp that
                                         # squares up a tilted view. Belongs to the LINE,
                                         # not the part -- every part on that line shares it
+        self.edge_refs = edge_refs      # (M, N, 2) master outlines at full resolution,
+        self.edge_cal = edge_cal        # in one frame -- what edges.py pinpoints cuts against
 
     # ---- persistence ----
     def save(self, path: Path):
@@ -602,6 +619,8 @@ class Model:
             extra["shapes"] = self.shapes
         if self.contours is not None:
             extra["contours"] = self.contours
+        if self.edge_refs is not None:
+            extra["edge_refs"] = self.edge_refs
         np.savez_compressed(
             path, bank=self.bank, **extra,
             sidecar=np.array(json.dumps({
@@ -611,6 +630,7 @@ class Model:
                 "shape_cal": self.shape_cal,
                 "contour_cal": self.contour_cal, "hole_cal": self.hole_cal,
                 "dim_cal": self.dim_cal, "station": self.station,
+                "edge_cal": self.edge_cal,
             })),
         )
 
@@ -627,7 +647,9 @@ class Model:
                    side.get("contrast", False),
                    # absent from every model trained before measurement existed;
                    # those keep working, with the dimension check simply off
-                   side.get("dim_cal"), side.get("station"))
+                   side.get("dim_cal"), side.get("station"),
+                   z["edge_refs"] if "edge_refs" in z.files else None,
+                   side.get("edge_cal"))
 
     # ---- inference ----
     def score(self, img: Image.Image, fx: FeatureExtractor):
@@ -797,32 +819,128 @@ class Model:
             return "REVIEW"
         return "NOT OKAY"
 
+    def surface_regions(self, amap: np.ndarray, tf: dict | None, out_size: int,
+                        raw_size: tuple[int, int], sil: Image.Image | None = None,
+                        force: bool = False, max_regions: int = 4) -> list[dict]:
+        """Every separate anomalous patch of surface, each boxed tightly.
+
+        Replaces a single box round "the hottest 1% of cells", which grouped a
+        stain and an unrelated speck into one frame, padded that by 12%, and --
+        worst of all -- mapped the grid box's four corners back through the part's
+        rotation and took the axis-aligned box of the result, which inflates a box
+        on a part lying at 45 degrees by up to 40%.
+
+        Now: the 32x32 map is resampled to the normalised canvas so edges land
+        between cells; separate blobs stay separate boxes; each blob is cut at
+        half its own peak so the box follows the defect rather than the feature
+        extractor's blur around it; and the blob's own pixels are carried back to
+        the photo, so rotation cannot inflate anything.
+
+        `force` finds the strongest regions even when none crosses the reject
+        limit -- used when the surface check is what failed the part, so there is
+        still something to point at.
+        """
+        from scipy import ndimage
+
+        lo, hi = self.cal["conf_lo"], self.cal["conf_hi"]
+        S = out_size
+        up = np.asarray(Image.fromarray(amap.astype(np.float32), mode="F")
+                        .resize((S, S), Image.BILINEAR), dtype=np.float32)
+        if sil is not None:
+            # background and letterbox are painted flat grey and scored like any
+            # other patch; nothing out there can be a defect ON the part
+            inside = ndimage.binary_dilation(np.asarray(sil) > 127, iterations=4)
+            up = np.where(inside, up, min(lo, float(up.min())))
+        gmax = float(up.max())
+        if gmax > hi:
+            level = hi
+        elif force and gmax > lo:
+            level = lo + 0.6 * (gmax - lo)
+        else:
+            return []
+
+        cell = S / amap.shape[0]
+        lab, n = ndimage.label(up > level)
+        W, H = raw_size
+        out = []
+        for i in range(1, n + 1):
+            reg = lab == i
+            if reg.sum() < 0.5 * cell * cell:            # smaller than half a patch
+                continue
+            peak = float(up[reg].max())
+            if gmax <= hi and peak < lo + 0.8 * (gmax - lo):
+                continue                                  # a lesser echo of the real one
+            tight = reg & (up >= lo + 0.5 * (peak - lo))
+            ys, xs = np.nonzero(tight)
+            if len(xs) == 0:
+                continue
+            pts = np.column_stack([np.concatenate([xs, xs + 1]),
+                                   np.concatenate([ys, ys + 1])]).astype(float)
+            pts = norm_to_raw(pts, tf) if tf is not None else pts * [W / S, H / S]
+            box = _bbox(pts)
+            x0, y0 = max(box[0], 0.0), max(box[1], 0.0)
+            x1, y1 = min(box[0] + box[2], W), min(box[1] + box[3], H)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            out.append({"box": [x0, y0, x1 - x0, y1 - y0], "kind": "surface",
+                        "severity": float((peak - lo) / max(hi - lo, 1e-6)),
+                        "source": "surface"})
+        out.sort(key=lambda b: -b["severity"])
+        return out[:max_regions]
+
     def surface_box(self, amap: np.ndarray, tf: dict | None, out_size: int,
                     raw_size: tuple[int, int]) -> list[float] | None:
-        """Box round the hottest patch region, mapped onto the original photo."""
-        hot = amap >= max(np.percentile(amap, 99.0), amap.max() * 0.75)
-        ys, xs = np.nonzero(hot)
-        if len(xs) == 0:
-            return None
-        cell = out_size / amap.shape[0]
-        corners = np.array([[xs.min(), ys.min()], [xs.max() + 1, ys.min()],
-                            [xs.max() + 1, ys.max() + 1], [xs.min(), ys.max() + 1]],
-                           dtype=float) * cell
-        box = _bbox(norm_to_raw(corners, tf), pad=0.12)
-        if box is None:
-            return None
-        W, H = raw_size                       # keep it inside the photo
-        x = max(box[0], 0.0); y = max(box[1], 0.0)
-        return [x, y, min(box[2], W - x), min(box[3], H - y)]
+        """The single strongest surface region -- kept for callers wanting one box."""
+        r = self.surface_regions(amap, tf, out_size, raw_size, force=True, max_regions=1)
+        return r[0]["box"] if r else None
+
+    def edge_defects(self, img: Image.Image) -> list[dict]:
+        """Every cut, nick or missing notch on the outline, against the masters."""
+        if self.edge_refs is None or not self.edge_cal:
+            return []
+        from edges import find_edge_defects, outline      # avoids a cycle
+        o = outline(img)
+        return [] if o is None else find_edge_defects(o, self.edge_refs, self.edge_cal)
+
+    def locate(self, raw, amap, tf, out_size, sil, failed, verdict,
+               out_box, hole_box, max_boxes: int = 6) -> list[dict]:
+        """Every place on the part worth pointing at, most serious first.
+
+        Asks each check where it objects rather than drawing one box for whichever
+        check happened to be least happy. On the defective sponge photos that was
+        the difference between a box on the punched hole -- the hole check was
+        marginally the lowest -- and a box on the visible cut in the edge.
+        """
+        found = self.edge_defects(raw)
+        found += self.surface_regions(amap, tf, out_size, raw.size, sil,
+                                      force=(failed == "surface"))
+        if failed == "hole" and hole_box is not None:
+            found.append({"box": hole_box, "kind": "hole", "severity": 1.0,
+                          "source": "hole"})
+        if failed == "outline" and out_box is not None and not any(
+                b["source"] == "edge" for b in found):
+            # the coarse outline check objected but the fine one found nothing
+            # specific; its own worst stretch is still the best pointer there is
+            found.append({"box": out_box, "kind": "outline", "severity": 1.0,
+                          "source": "outline"})
+
+        # the check that failed the part leads, then everything by strength
+        found.sort(key=lambda b: (b["source"] != _SOURCE_OF.get(failed, ""),
+                                  -b["severity"]))
+        kept = []
+        for b in found:
+            if not any(_overlap(b["box"], k["box"]) > 0.6 for k in kept):
+                kept.append(b)
+        return kept[:max_boxes]
 
     def inspect(self, img: Image.Image, fx: FeatureExtractor):
         """`img` is the RAW photo. Texture scoring wants the part cut out and
         straightened; the outline check must see the original, since normalising
         redraws the very boundary it is trying to measure."""
         raw = img
-        tf, out_size = None, 320
+        tf, out_size, sil = None, 320, None
         if self.normalize:
-            img, _, tf = _normalize(img, out_size, want_tf=True)
+            img, sil, tf = _normalize(img, out_size, want_tf=True)
         score, amap = self.score(img, fx)
         tex_conf = self.confidence(score)
 
@@ -842,16 +960,12 @@ class Model:
                         (dim_conf, "dimension")):
             if c is not None and c < conf:
                 conf, failed = c, name
+        verdict = self.verdict(conf)
 
-        # point at whichever check objected, in the original photo's pixels.
-        # A dimensional fault has no single place to point -- the part is the
-        # wrong size all over -- so it falls back to the surface hot spot.
-        boxes = {"surface": self.surface_box(amap, tf, out_size, raw.size),
-                 "outline": out_box, "hole": hole_box}
-        boxes["dimension"] = hole_box if meas and meas.get("features", {}).get(
-            "hole_d", {}).get("status") == "out" else boxes["surface"]
-        box = boxes[failed] if self.verdict(conf) != "OK" else None
-        box = _min_size(box, raw.size, frac=0.11)
+        boxes = self.locate(raw, amap, tf, out_size, sil, failed, verdict,
+                            out_box, hole_box) if verdict != "OK" else []
+        # legacy single box: the strongest, grown until legible on a thumbnail
+        box = _min_size(boxes[0]["box"], raw.size, frac=0.11) if boxes else None
 
         # Confidence saturates at 0.00 for anything past conf_hi, which tells an
         # operator a part is bad but not how bad, and reads as implausible next to
@@ -867,5 +981,5 @@ class Model:
                 "outline_where": out_where, "hole_sigma": hole_sig,
                 "hole_ratio": hole_ratio, "hole_confidence": hole_conf,
                 "dimension_confidence": dim_conf, "measurements": meas,
-                "failed": failed, "defect_box": box, "raw_size": list(raw.size),
-                "verdict": self.verdict(conf), "anomaly_map": amap}
+                "failed": failed, "defect_box": box, "defect_boxes": boxes,
+                "raw_size": list(raw.size), "verdict": verdict, "anomaly_map": amap}

@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from PIL import Image
 
 from inspector import FeatureExtractor, Model, load_image, normalize_part
+from measure import FEATURES
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 UI_FILE = Path(__file__).resolve().parent.parent / "index.html"
@@ -123,8 +124,12 @@ async def inspect(part: str = Form(...), file: UploadFile = File(...)):
     shot.thumbnail((520, 520))
     W, H = img.size
     b = r["defect_box"]
-    # box as fractions of the photo, so the browser can overlay it at any size
+    # boxes as fractions of the photo, so the browser can overlay them at any size
     box_frac = None if b is None else [b[0] / W, b[1] / H, b[2] / W, b[3] / H]
+    boxes = [{"box": [round(x["box"][0] / W, 5), round(x["box"][1] / H, 5),
+                      round(x["box"][2] / W, 5), round(x["box"][3] / H, 5)],
+              "kind": x["kind"], "source": x["source"],
+              "severity": round(x["severity"], 2)} for x in r.get("defect_boxes", [])]
     shown = normalize_part(img) if model.normalize else img
     _counter["n"] += 1
 
@@ -156,6 +161,9 @@ async def inspect(part: str = Form(...), file: UploadFile = File(...)):
         "heatmap": heatmap_overlay(shown, r["anomaly_map"], model),
         "image": to_data_url(shot),
         "defect_box": box_frac,
+        # every place worth pointing at, most serious first: kind is cut / missing
+        # (edge), surface, hole or outline
+        "defect_boxes": boxes,
     }
 
 
@@ -180,8 +188,14 @@ def measurements_for(r: dict, model: Model) -> dict | None:
     rows = []
     for name, f in m["features"].items():
         base = name.split("/")[0]
+        kind = FEATURES.get(base, ("none",))[0]
         rows.append({
             "name": LABELS.get(base, base),
+            # what the numbers are in. Without a scale a length is a multiple of
+            # the part's own size, sqrt(area), not millimetres -- saying so on
+            # every row stops anyone reading 1.390 as 1.39 mm
+            "unit": ({"len": "mm", "area": "mm²"}.get(kind, "ratio") if unit == "mm"
+                     else {"len": "× size", "area": "× size²"}.get(kind, "ratio")),
             "key": name,
             "value": round(f["value"], 3),
             "master": round(f["master"], 3),

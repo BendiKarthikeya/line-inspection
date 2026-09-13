@@ -410,6 +410,27 @@ def main():
     # ---- dimensional calibration ---------------------------------------
     dim_cal, station = _dimensions(paths, roi, args)
 
+    # ---- edge localisation (where exactly a cut is) ---------------------
+    edge_refs, edge_cal = None, None
+    if not args.no_outline:
+        from edges import build_refs, outline
+        t1 = time.time()
+        edge_refs, edge_cal = build_refs([outline(load_image(p, roi)) for p in paths])
+        if edge_cal:
+            print(f"Edge boxes:  {edge_cal['n']} master outlines at full resolution; "
+                  f"normal roughness {edge_cal['base_p99']:.4f}, flags past "
+                  f"{edge_cal['thr']:.4f} of part size ({time.time() - t1:.0f}s)")
+            loose = [i for i, v in enumerate(edge_cal["per_master_p99"])
+                     if v > 3 * edge_cal["base_p99"]]
+            if loose:
+                print(f"  {len(loose)} master(s) sit well off the others -- usually a "
+                      "tilted shot. Harmless here (a point must differ from EVERY\n"
+                      "  master to flag), but reshooting them square-on tightens the "
+                      "boxes.")
+        else:
+            print("Edge boxes:  fewer than 4 masters fully inside the frame -- "
+                  "cuts will not be pinpointed.")
+
     # ---- legacy descriptor check (opt-in) ------------------------------
     shapes, shape_cal = None, None
     good_sils = [x for x in sils if x is not None]
@@ -437,6 +458,7 @@ def main():
                   contrast=args.contrast, shapes=shapes, shape_cal=shape_cal,
                   contours=contours, contour_cal=contour_cal, hole_cal=hole_cal,
                   dim_cal=dim_cal, station=station,
+                  edge_refs=edge_refs, edge_cal=edge_cal,
                   meta={"part": args.part, "n_master": n_img, "augment": args.augment,
                         "normalize": args.normalize, "contrast": args.contrast,
                         "trained": time.strftime("%Y-%m-%d %H:%M"),
