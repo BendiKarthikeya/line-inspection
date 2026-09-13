@@ -121,7 +121,8 @@ async def inspect(part: str = Form(...), file: UploadFile = File(...)):
     t0 = time.time()
     r = model.inspect(img, extractor())
     shot = img.copy()
-    shot.thumbnail((520, 520))
+    # big enough to inspect full screen from the Overview; the result card shows it small
+    shot.thumbnail((1600, 1600))
     W, H = img.size
     b = r["defect_box"]
     # boxes as fractions of the photo, so the browser can overlay them at any size
