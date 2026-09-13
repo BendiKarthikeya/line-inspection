@@ -185,6 +185,7 @@ def measurements_for(r: dict, model: Model) -> dict | None:
             "key": name,
             "value": round(f["value"], 3),
             "master": round(f["master"], 3),
+            "from_spec": f.get("from_spec", False),
             "dev": round(f["dev"], 3),
             "dev_pct": None if f["dev_pct"] is None else round(f["dev_pct"], 2),
             "sigma": round(f["sigma"], 2),
@@ -196,6 +197,7 @@ def measurements_for(r: dict, model: Model) -> dict | None:
     return {
         "unit": unit,
         "rows": rows,
+        "n_spec": sum(r["from_spec"] for r in rows),
         "worst_sigma": round(m["worst_sigma"], 2),
         "rectified": m["rectified"],
         "enforced": bool(model.dim_cal and model.dim_cal.get("enforce")),

@@ -407,7 +407,8 @@
   .drop input{display:none;}
 
   .verdict-card{padding:18px;display:flex;gap:18px;align-items:flex-start;}
-  .shotwrap{position:relative;width:190px;flex-shrink:0;}
+  .shotwrap{width:190px;flex-shrink:0;}
+  .shotimg{position:relative;line-height:0;}
   /* plain cv2.rectangle(out, (x0,y0), (x1,y1), (255,0,0), 3) look: a hard red
      outline, nothing else -- no fill, no glow, no caption over the part */
   .shotwrap .box{
@@ -419,9 +420,15 @@
     border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--sub);
   }
   .shottabs button.on{background:var(--ink);color:#fff;border-color:var(--ink);}
+  /* The whole frame, at its own aspect ratio. A fixed square with object-fit:cover
+     threw away the top and bottom of every portrait phone photo -- about a quarter
+     of the picture -- so an operator saw a part that looked cut off and read that
+     as the defect. It also silently broke the red box, whose coordinates are
+     fractions of the FULL photo and so pointed at the wrong place once the photo
+     was cropped to fill the square. */
   .verdict-card .shot{
-    width:190px;height:190px;flex-shrink:0;border:1px solid var(--line-strong);border-radius:5px;
-    object-fit:cover;background:#f2f2f2;
+    display:block;width:100%;height:auto;
+    border:1px solid var(--line-strong);border-radius:5px;background:#f2f2f2;
   }
   .verdict-card .vbody{flex:1;min-width:0;}
   .verdict-badge{
@@ -625,8 +632,14 @@
             </div>
             <div class="verdict-card">
               <div class="shotwrap">
-                <img class="shot" id="verdictShot" alt="inspected part, defect region boxed">
-                <div class="box" id="verdictBox" style="display:none"></div>
+                <!-- the box is positioned in percentages of the PHOTO, so it has to
+                     sit in a wrapper that is exactly the photo and nothing else --
+                     with the tab row inside, its vertical percentages resolved
+                     against image+tabs and the rectangle sat low on the part -->
+                <div class="shotimg">
+                  <img class="shot" id="verdictShot" alt="inspected part, defect region boxed">
+                  <div class="box" id="verdictBox" style="display:none"></div>
+                </div>
                 <div class="shottabs">
                   <button id="tabPhoto" class="on" onclick="showShot('photo')">Photo</button>
                   <button id="tabHeat" onclick="showShot('heat')">Heat map</button>
@@ -2557,6 +2570,10 @@ function renderDims(m){
   const notes = [];
   notes.push(rel ? 'relative units — no scale calibrated, so proportions only'
                  : `millimetres — ${m.scale || 'calibrated'}`);
+  /* Which reference the Master column holds. Worth stating: a drawing figure and
+     an average of twelve photos are very different things to be judged against. */
+  notes.push(m.n_spec ? `${m.n_spec} of ${m.rows.length} compared against the drawing`
+                      : 'compared against the average of the master photos');
   if(m.rectified) notes.push('camera tilt corrected');
   if(!m.enforced) notes.push('report-only: measurements do not affect the verdict yet');
   document.getElementById('dimsNote').textContent = notes.join(' · ');
