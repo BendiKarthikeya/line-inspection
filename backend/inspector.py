@@ -737,8 +737,13 @@ class Model:
             v = vals.get(name)
             if v is None:
                 continue
-            dev = v - ref["median"]
-            sigma = max(ref.get("sigma", 0.0), abs(ref["median"]) * 1e-4, 1e-9)
+            # The drawing's target where QA supplied one, the masters' average
+            # otherwise. Without this a batch of uniformly undersize masters
+            # becomes the definition of correct, and every part matching that
+            # batch passes however far off the drawing it really is.
+            target = ref.get("nominal", ref["median"])
+            dev = v - target
+            sigma = max(ref.get("sigma", 0.0), abs(target) * 1e-4, 1e-9)
             z = abs(dev) / sigma
             worst = max(worst, z)
             tol = ref.get("tol")
@@ -752,9 +757,10 @@ class Model:
             # perfect one if all you print is "in band".
             limit = abs(dev) / tol if tol is not None else z / max(sens, 1e-9)
             out[name] = {
-                "value": float(v), "master": float(ref["median"]),
+                "value": float(v), "master": float(target),
+                "from_spec": "nominal" in ref,
                 "dev": float(dev),
-                "dev_pct": float(100 * dev / ref["median"]) if ref["median"] else None,
+                "dev_pct": float(100 * dev / target) if target else None,
                 "sigma": float(z), "tol": tol,
                 "limit_pct": float(100 * limit),
                 # in-spec is the drawing's call where a tolerance was supplied;

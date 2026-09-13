@@ -114,10 +114,14 @@ def _dimensions(paths, roi, args):
     unit = "mm" if rows[0][2] else "ratio"
     per = [to_mm(m, ppmm) if unit == "mm" else shape_ratios(m) for m, _, ppmm in rows]
 
-    tol = {}
-    for spec in args.tol or []:
-        k, _, v = spec.partition("=")
-        tol[k.strip()] = float(v)
+    def parse(pairs):
+        out = {}
+        for spec in pairs or []:
+            k, _, v = spec.partition("=")
+            out[k.strip()] = float(v)
+        return out
+
+    tol, nominal = parse(args.tol), parse(args.nominal)
 
     feats, dropped, unmatched = {}, [], set()
     for name in per[0]:
@@ -147,13 +151,14 @@ def _dimensions(paths, roi, args):
         # nothing at all and be silently ignored -- the worst way for a tolerance
         # to fail, since the table then shows a band the operator never set.
         base = name.split("/")[0]
-        if name in tol:
-            feats[name]["tol"] = tol[name]
-        elif base in tol:
-            if unit == "mm":
-                feats[name]["tol"] = tol[base]
-            else:
-                unmatched.add(base)
+        for src, key in ((tol, "tol"), (nominal, "nominal")):
+            if name in src:
+                feats[name][key] = src[name]
+            elif base in src:
+                if unit == "mm":
+                    feats[name][key] = src[base]
+                else:
+                    unmatched.add(base)
 
     # How many of the masters would this band reject? They are all good parts, so
     # any of them failing is the band calling a good part the wrong size. Widening
@@ -194,8 +199,27 @@ def _dimensions(paths, roi, args):
         print(f"  --tol {base} IGNORED: this model has no scale, so its dimensions "
               f"are\n      ratios, not millimetres. Calibrate with --station or "
               f"--ref-mm first.")
-    for base in sorted(set(tol) - {n.split("/")[0] for n in feats} - unmatched):
-        print(f"  --tol {base} IGNORED: no such measured feature.")
+    known = {n.split("/")[0] for n in feats} | set(feats)
+    for base in sorted((set(tol) | set(nominal)) - known - unmatched):
+        print(f"  --tol/--nominal {base} IGNORED: no such measured feature.")
+
+    # A supplied nominal is also a check on the masters. If every feature sits off
+    # by the same percentage the scale is wrong and the parts are fine; if one
+    # feature is off on its own, the parts really are drifting and the "golden"
+    # masters are not golden. Nothing else can tell those two apart.
+    spec = {n: r for n, r in feats.items() if "nominal" in r}
+    if spec:
+        print("\n  masters vs drawing:")
+        offs = []
+        for n, r in spec.items():
+            off = 100 * (r["median"] - r["nominal"]) / r["nominal"]
+            offs.append(off)
+            print(f"    {n:18s} masters {r['median']:9.3f}  drawing {r['nominal']:9.3f}"
+                  f"  {off:+6.1f}%")
+        if len(offs) > 1 and max(offs) - min(offs) < 1.0 and abs(np.mean(offs)) > 1.0:
+            print(f"    All off by about {np.mean(offs):+.1f}% together -- that is a "
+                  f"SCALE error, not\n    a part problem. Re-check the calibration "
+                  f"before touching the process.")
     if unit == "ratio":
         print("  Pass --station (from calibrate.py) or --ref-mm to measure in "
               "millimetres.")
@@ -265,6 +289,11 @@ def main():
     ap.add_argument("--tol", action="append", default=None, metavar="FEATURE=MM",
                     help="drawing tolerance, e.g. --tol feret_max=1.5. Repeatable. "
                          "Anything not given is judged against the masters' own spread")
+    ap.add_argument("--nominal", action="append", default=None, metavar="FEATURE=MM",
+                    help="the drawing's target size, e.g. --nominal hole_d=15.0. "
+                         "Repeatable. Overrides the masters' average as the value to "
+                         "measure against -- use it when QA gives you real numbers, so "
+                         "a batch of slightly undersize masters stops being 'correct'")
     ap.add_argument("--no-measure", action="store_true",
                     help="skip dimensional measurement entirely")
     ap.add_argument("--enforce-dimensions", action="store_true",
