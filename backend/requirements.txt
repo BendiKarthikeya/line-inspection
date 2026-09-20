@@ -6,3 +6,6 @@ pillow-heif>=0.16
 fastapi>=0.110
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9
+scipy>=1.11
+scikit-image>=0.22
+opencv-contrib-python-headless>=4.8

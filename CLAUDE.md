@@ -10,6 +10,9 @@ verdict plus a map of *where* the anomaly is. FastAPI backend, single-file dashb
 backend/inspector.py   the detector: features, scoring, Model persistence
 backend/measure.py     dimensions: Feret sizes, holes, datum, mm conversion
 backend/calibrate.py   station calibration from one photo of an A4 sheet
+backend/aruco.py       real mm from one ArUco marker in every photo
+backend/specs.py       drawing values per part from specs/<part>.json
+specs/<part>.json      optional nominal ± tol in mm; missing = golden average
 backend/edges.py       pinpoints every edge cut/nick against the master outlines
 backend/train.py       build models/<part>.npz from good photos
 backend/evaluate.py    accuracy against labelled held-out photos
@@ -36,6 +39,10 @@ cd backend
 
 # measure a folder on the bench, no model needed
 ../.venv/bin/python measure.py --images ../data/master/<id> --annotate ../out
+
+# ArUco marker in every photo -> mm per photo, survives a moved camera (preferred)
+../.venv/bin/python train.py --part <id> --images ../data/master/<id> \
+    --normalize --aruco-mm 40.0 --nominal hole_d=15.0 --tol hole_d=0.4
 
 # one photo of a blank A4 sheet -> scale in mm + tilt correction, per LINE
 ../.venv/bin/python calibrate.py --image <sheet>.jpg --out ../models/_station1.json
@@ -102,6 +109,33 @@ dominant axis the min-area box flips between hull edges and its length jumps 40%
 between two photos of the same part; Feret needs no orientation and held 1.2%
 across the sponge masters where the box managed 25%.
 
+**The ArUco marker is the preferred scale.** `--aruco-mm` is the printed size of the
+outer black square, measured with a ruler (`docs/aruco-marker-DICT_4X4_50-id0-40mm.pdf`,
+DICT_4X4_50, ID 0). Every photo sets its own scale from the marker, so a moved or
+handheld camera still measures correctly. `inspect()` finds the marker once, paints it
+out for the surface/outline/hole/edge checks (it is a dark square and would be taken
+for the part), and measures on the marker-rectified view. Training paints it out of
+the masters the same way. No marker in a photo → measurements return
+`error: "Marker not visible"` and the dashboard says so; the verdict still comes.
+
+- **A digitally pasted marker gives no real scale.** It is the same pixel size in every
+  photo, so it cannot see camera distance — sizes came out ~5× too large and still
+  varied 7%. The marker must be physically in the scene when the photo is taken.
+- Corners use AprilTag refinement: default/sub-pixel refinement read the marker
+  0.2–0.5% small, shrinking every measurement. Search runs on a 1600px copy, corners
+  refined on a full-res patch (12 MP search went 1.35 s → 31 ms, no accuracy loss).
+- Tested with synthetic re-photographs (50–100% distance, ±40° rotation, tilt, blur,
+  JPEG): part sizes within ~0.3% mean, 1.2% worst. Keep the marker and its white
+  border fully in frame, beside the part, and leave frame margin for it.
+
+**Drawing values live in `specs/<part>.json`, not in the model.** A dimension listed
+there is judged as `nominal ± tol` mm; anything not listed, or a part with no file,
+uses the golden masters' average. Read at inspection and re-read on change, so a
+tolerance edit needs no retraining. Order of precedence: spec file > `--nominal`/`--tol`
+baked in at training > masters. Only applies to mm models; on a ratio model the file
+is ignored and the dashboard says so. Unknown names are reported, never dropped
+silently. See `specs/README.md`.
+
 **Never put the calibration sheet in an inspection frame.** `segment_part` finds
 the part as the largest high-contrast blob and would lock onto the paper instead,
 and the patch bank would learn it as normal texture. Shoot the sheet once with
@@ -125,7 +159,7 @@ still get edge boxes have a bottom corner or tab genuinely outside every master.
 Check with an outline overlay before loosening `edge_cal.thr`.
 
 Boxes are only computed when the verdict is not OK, which keeps good scans ~1s;
-edge localisation adds about a second to a failing scan.
+edge localisation adds about 1.6s to a failing scan (~2.6s total on an M2 CPU).
 
 ## Scoring modes
 

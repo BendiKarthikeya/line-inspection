@@ -131,7 +131,9 @@ async def inspect(part: str = Form(...), file: UploadFile = File(...)):
                       round(x["box"][2] / W, 5), round(x["box"][3] / H, 5)],
               "kind": x["kind"], "source": x["source"],
               "severity": round(x["severity"], 2)} for x in r.get("defect_boxes", [])]
-    shown = normalize_part(img) if model.normalize else img
+    # the heat map is drawn on the photo the checks actually saw -- marker painted out
+    clean = r.get("clean_photo", img)
+    shown = normalize_part(clean) if model.normalize else clean
     _counter["n"] += 1
 
     return {
@@ -201,6 +203,7 @@ def measurements_for(r: dict, model: Model) -> dict | None:
             "value": round(f["value"], 3),
             "master": round(f["master"], 3),
             "from_spec": f.get("from_spec", False),
+            "reference": f.get("reference", "masters"),   # "drawing" or "masters"
             "dev": round(f["dev"], 3),
             "dev_pct": None if f["dev_pct"] is None else round(f["dev_pct"], 2),
             "sigma": round(f["sigma"], 2),
@@ -220,6 +223,10 @@ def measurements_for(r: dict, model: Model) -> dict | None:
         # operator reading "rel" as millimetres
         "scale": (model.dim_cal or {}).get("scale_source"),
         "n_holes": m.get("n_holes"),
+        # e.g. the ArUco marker was not in the photo, so there is no mm scale
+        "error": m.get("error"),
+        "spec_file": m.get("spec_file"),
+        "spec_problems": m.get("spec_problems") or [],
     }
 
 
