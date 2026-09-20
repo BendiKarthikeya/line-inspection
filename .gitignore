@@ -18,3 +18,7 @@ __pycache__/
 
 # scratch models from sensitivity tuning (train.py --part _tune)
 models/_*.npz
+
+# temporary scratch directory
+scratch/
+
