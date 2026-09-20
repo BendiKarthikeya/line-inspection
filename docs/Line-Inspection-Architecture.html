@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Line Inspection — Architecture and Hardware Guide</title>
+<style>
+  @page{size:A4;margin:16mm 16mm 18mm 16mm;}
+  :root{--ink:#111;--sub:#555;--faint:#888;--line:#d9d9d9;--soft:#f5f5f4;
+        --ok:#178a4c;--okbg:#eef9f2;--rv:#b45309;--rvbg:#fff8e9;--ng:#c92a2a;--ngbg:#fdedec;--acc:#1f4e8c;}
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:#fff;color:var(--ink);}
+  body{font-family:-apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif;font-size:10.2pt;line-height:1.5;}
+  h1{font-size:25pt;line-height:1.1;margin:0 0 6px;letter-spacing:-.01em;}
+  h2{font-size:15pt;margin:0 0 8px;padding-top:2px;border-bottom:2px solid var(--ink);padding-bottom:4px;}
+  h3{font-size:11pt;margin:16px 0 4px;}
+  p{margin:0 0 8px;}
+  ul,ol{margin:0 0 8px;padding-left:18px;} li{margin:0 0 3px;}
+  /* No forced page breaks: each one pushed a spill-over onto its own mostly empty
+     page. Content flows; blocks that must not split say so, and headings stay
+     with the text below them. */
+  .sec{margin-top:22px;}
+  h2,h3{break-after:avoid;}
+  h2 + *,h3 + *{break-before:avoid;}
+  figure,table,.note,.warn,ol,ul{break-inside:avoid;}
+  .keep{break-inside:avoid;}
+  .sub{color:var(--sub);} .faint{color:var(--faint);}
+  small{font-size:8.6pt;}
+  code{font-family:Menlo,Consolas,monospace;font-size:8.8pt;background:var(--soft);padding:0 3px;border-radius:2px;}
+
+  /* cover */
+  .cover{margin-bottom:18px;}
+  .cover .kicker{font-size:9pt;letter-spacing:.14em;text-transform:uppercase;color:var(--sub);margin-bottom:18px;}
+  .cover .lede{font-size:12.5pt;color:#333;max-width:150mm;margin-top:10px;}
+  .cover .meta{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font-size:9pt;color:var(--sub);
+    display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+  .cover .meta b{display:block;color:var(--ink);font-size:10pt;}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0 6px;}
+  .kpi{border:1px solid var(--line);border-radius:6px;padding:9px 10px;}
+  .kpi .v{font-size:17pt;font-weight:700;line-height:1.1;}
+  .kpi .l{font-size:8.4pt;color:var(--sub);margin-top:2px;}
+
+  table{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:9.2pt;}
+  th,td{border:1px solid #bdbdbd;padding:5px 7px;text-align:left;vertical-align:top;}
+  th{background:#ececec;font-size:8.4pt;letter-spacing:.03em;text-transform:uppercase;}
+  td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .pill{display:inline-block;font-size:8pt;font-weight:700;padding:1px 7px;border-radius:10px;border:1px solid;}
+  .pill.ok{color:var(--ok);background:var(--okbg);} .pill.rv{color:var(--rv);background:var(--rvbg);}
+  .pill.ng{color:var(--ng);background:var(--ngbg);}
+
+  .note{border-left:3px solid var(--acc);background:#f2f5fa;padding:8px 11px;margin:8px 0 10px;border-radius:0 4px 4px 0;}
+  .warn{border-left:3px solid var(--ng);background:var(--ngbg);padding:8px 11px;margin:8px 0 10px;border-radius:0 4px 4px 0;}
+  .note > b:first-child,.warn > b:first-child{display:block;margin-bottom:2px;}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  figure{margin:8px 0 12px;} figcaption{font-size:8.6pt;color:var(--sub);margin-top:4px;}
+  svg text{font-family:-apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif;}
+  .bar{height:9px;background:var(--acc);border-radius:2px;display:inline-block;vertical-align:middle;}
+</style>
+</head>
+<body>
+
+<!-- ============================ COVER ============================ -->
+<div class="cover">
+  <div class="kicker">Technical overview · pre-production</div>
+  <h1>Line Inspection<br>Architecture and Hardware Guide</h1>
+  <p class="lede">How a photo of a part becomes an OK / REVIEW / NOT OKAY verdict, with the defect boxed and
+  its dimensions measured — and what cameras, lighting and computers a production station needs.</p>
+
+  <div class="kpis">
+    <div class="kpi"><div class="v">4</div><div class="l">independent checks per part: surface, outline, hole, dimensions</div></div>
+    <div class="kpi"><div class="v">1.0–2.6 s</div><div class="l">per part today (good–defective), laptop CPU, no GPU</div></div>
+    <div class="kpi"><div class="v">~18 ms</div><div class="l">of that is the neural network — the rest is image geometry</div></div>
+    <div class="kpi"><div class="v">Good photos only</div><div class="l">to train a new part; no defect samples required</div></div>
+  </div>
+
+  <div class="meta">
+    <div><b>Scope</b>Black Sponge and Airbag models, operator and supervisor dashboards</div>
+    <div><b>Code</b>line-inspection repository, branch <code>pre-prod</code></div>
+    <div><b>Date</b>September 2026</div>
+  </div>
+</div>
+
+<!-- ============================ 1. SUMMARY ============================ -->
+<div>
+<h2>1. Summary</h2>
+<p>The system inspects a part from one overhead photo. It is <b>trained only on photos of good parts</b>: it
+learns what a good part looks like — its surface texture, its outline, its punched hole, its proportions — and
+flags anything that departs from that. There is no need to collect examples of every possible defect, which
+matters on a line where defects are rare and varied.</p>
+
+<p>Each photo passes through four independent checks. A part must clear all four; the verdict follows whichever
+check is least satisfied. When a part is not OK, the system points at every place worth looking at with a red
+box, and reports its measurements against the good parts.</p>
+
+<table class="keep">
+  <tr><th style="width:24%">Check</th><th style="width:38%">Catches</th><th>Cannot see</th></tr>
+  <tr><td><b>Surface</b></td><td>Stains, scratches, print smears, texture faults</td><td>A part that is the wrong size or shape but looks normal everywhere</td></tr>
+  <tr><td><b>Outline</b></td><td>Cuts, tears, missing tabs, wrong profile</td><td>Marks on the face of the part</td></tr>
+  <tr><td><b>Hole</b></td><td>Hole missing, oversize, undersize, torn</td><td>Anything away from the hole</td></tr>
+  <tr><td><b>Dimensions</b></td><td>Wrong proportions; wrong size in mm once a station is calibrated</td><td>Surface faults; small local cuts</td></tr>
+</table>
+
+<h3>Where things stand</h3>
+<table class="keep">
+  <tr><th>Part</th><th>Good parts passed</th><th>Defects caught</th><th>Notes</th></tr>
+  <tr><td>Black Sponge</td><td class="n">11 / 12</td><td class="n">8 / 8</td>
+      <td>One good part routed to REVIEW. Every defect caught, none passed as OK.</td></tr>
+  <tr><td>Airbag</td><td class="n">0 / 4 <small>(4 / 4 once fixed)</small></td><td class="n">2 / 2</td>
+      <td>Good parts wrongly rejected by the dimension check — a known issue with a known fix, see §8.</td></tr>
+</table>
+<p class="faint"><small>Held-out photos not used in training. The test sets are small; treat these as early indicators, not
+production figures.</small></p>
+
+<div class="note keep"><b>The main message for hardware planning</b>
+Accuracy today is limited by <b>how the photos are taken</b>, not by computing power. Current photos are handheld,
+at varying distance and angle. A fixed overhead camera, even lighting and a one-time calibration photo will improve
+results more than any processor upgrade. A GPU is not required at current throughput (§6).</div>
+</div>
+
+<!-- ============================ 2. ARCHITECTURE ============================ -->
+<div>
+<h2>2. How a photo is evaluated</h2>
+<p>One photo goes through six stages. Stages 3–6 happen in the backend service: about one second for a good part, under three for a defective one.</p>
+
+<figure class="keep">
+<svg viewBox="0 0 700 430" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker>
+  </defs>
+  <!-- row 1 -->
+  <g font-size="12">
+    <rect x="10" y="20" width="150" height="70" rx="6" fill="#fff" stroke="#111" stroke-width="1.5"/>
+    <text x="85" y="46" text-anchor="middle" font-weight="700">1  Capture</text>
+    <text x="85" y="64" text-anchor="middle" fill="#555" font-size="10.5">overhead camera,</text>
+    <text x="85" y="78" text-anchor="middle" fill="#555" font-size="10.5">whole part in frame</text>
+
+    <rect x="200" y="20" width="150" height="70" rx="6" fill="#fff" stroke="#111" stroke-width="1.5"/>
+    <text x="275" y="46" text-anchor="middle" font-weight="700">2  Send to service</text>
+    <text x="275" y="64" text-anchor="middle" fill="#555" font-size="10.5">dashboard uploads photo</text>
+    <text x="275" y="78" text-anchor="middle" fill="#555" font-size="10.5">+ part id to /api/inspect</text>
+
+    <rect x="390" y="20" width="300" height="70" rx="6" fill="#f2f5fa" stroke="#1f4e8c" stroke-width="1.5"/>
+    <text x="540" y="44" text-anchor="middle" font-weight="700">3  Prepare</text>
+    <text x="540" y="62" text-anchor="middle" fill="#555" font-size="10.5">find the part against the background, straighten it,</text>
+    <text x="540" y="76" text-anchor="middle" fill="#555" font-size="10.5">crop and scale to a fixed size, blank the background</text>
+  </g>
+  <line x1="160" y1="55" x2="198" y2="55" stroke="#111" stroke-width="1.5" marker-end="url(#ar)"/>
+  <line x1="350" y1="55" x2="388" y2="55" stroke="#111" stroke-width="1.5" marker-end="url(#ar)"/>
+  <!-- down to checks -->
+  <path d="M540 90 V118 H90 V140" fill="none" stroke="#111" stroke-width="1.5" marker-end="url(#ar)"/>
+  <path d="M540 118 H265 V140" fill="none" stroke="#111" stroke-width="1.5" marker-end="url(#ar)"/>
+  <path d="M540 118 H440 V140" fill="none" stroke="#111" stroke-width="1.5" marker-end="url(#ar)"/>
+  <path d="M540 118 H615 V140" fill="none" stroke="#111" stroke-width="1.5" marker-end="url(#ar)"/>
+  <text x="20" y="111" font-size="10" fill="#555" font-weight="700">4  FOUR INDEPENDENT CHECKS</text>
+  <g font-size="12">
+    <rect x="10" y="142" width="160" height="104" rx="6" fill="#fff" stroke="#111" stroke-width="1.5"/>
+    <text x="90" y="163" text-anchor="middle" font-weight="700">Surface</text>
+    <text x="90" y="182" text-anchor="middle" font-size="10" fill="#555">ResNet18 patch features</text>
+    <text x="90" y="196" text-anchor="middle" font-size="10" fill="#555">vs bank of good patches</text>
+    <text x="90" y="214" text-anchor="middle" font-size="10" fill="#555">→ anomaly map</text>
+    <text x="90" y="232" text-anchor="middle" font-size="10" fill="#555">(where it looks wrong)</text>
+
+    <rect x="185" y="142" width="160" height="104" rx="6" fill="#fff" stroke="#111" stroke-width="1.5"/>
+    <text x="265" y="163" text-anchor="middle" font-weight="700">Outline</text>
+    <text x="265" y="182" text-anchor="middle" font-size="10" fill="#555">trace the boundary,</text>
+    <text x="265" y="196" text-anchor="middle" font-size="10" fill="#555">align to good outlines,</text>
+    <text x="265" y="214" text-anchor="middle" font-size="10" fill="#555">measure the departure</text>
+
+    <rect x="360" y="142" width="160" height="104" rx="6" fill="#fff" stroke="#111" stroke-width="1.5"/>
+    <text x="440" y="163" text-anchor="middle" font-weight="700">Hole</text>
+    <text x="440" y="182" text-anchor="middle" font-size="10" fill="#555">hole size relative to</text>
+    <text x="440" y="196" text-anchor="middle" font-size="10" fill="#555">part size, vs good parts</text>
+    <text x="440" y="214" text-anchor="middle" font-size="10" fill="#555">(no hole = defect)</text>
+
+    <rect x="535" y="142" width="155" height="104" rx="6" fill="#fff" stroke="#111" stroke-width="1.5"/>
+    <text x="612" y="163" text-anchor="middle" font-weight="700">Dimensions</text>
+    <text x="612" y="182" text-anchor="middle" font-size="10" fill="#555">widths, height, area,</text>
+    <text x="612" y="196" text-anchor="middle" font-size="10" fill="#555">hole diameter, roundness</text>
+    <text x="612" y="214" text-anchor="middle" font-size="10" fill="#555">vs good parts or drawing</text>
+  </g>
+  <!-- to verdict -->
+  <path d="M90 246 V272 H350" fill="none" stroke="#111" stroke-width="1.5"/>
+  <path d="M265 246 V272" fill="none" stroke="#111" stroke-width="1.5"/>
+  <path d="M440 246 V272" fill="none" stroke="#111" stroke-width="1.5"/>
+  <path d="M612 246 V272 H350 V292" fill="none" stroke="#111" stroke-width="1.5" marker-end="url(#ar)"/>
+  <g font-size="12">
+    <rect x="200" y="294" width="300" height="56" rx="6" fill="#f2f5fa" stroke="#1f4e8c" stroke-width="1.5"/>
+    <text x="350" y="316" text-anchor="middle" font-weight="700">5  Verdict = the least confident check</text>
+    <text x="350" y="336" text-anchor="middle" font-size="10.5" fill="#555">a part has to pass all four</text>
+  </g>
+  <line x1="350" y1="350" x2="350" y2="370" stroke="#111" stroke-width="1.5" marker-end="url(#ar)"/>
+  <g font-size="12">
+    <rect x="120" y="372" width="460" height="52" rx="6" fill="#fff" stroke="#111" stroke-width="1.5"/>
+    <text x="350" y="393" text-anchor="middle" font-weight="700">6  If not OK: box every defect · report measurements</text>
+    <text x="350" y="411" text-anchor="middle" font-size="10.5" fill="#555">result goes back to the dashboard: photo, boxes, verdict, confidence, reason, table</text>
+  </g>
+</svg>
+<figcaption>Figure 1. The evaluation pipeline for one photo.</figcaption>
+</figure>
+
+<h3>Stage 3 — Prepare</h3>
+<p>The part is separated from the background by contrast, turned onto its own long axis so every part faces the
+same way, cropped, scaled to a fixed size, and the background is painted a flat grey. This removes differences in
+where and at what angle the part was placed, so only the part itself is compared.</p>
+
+<h3>Stage 5 — Verdict</h3>
+<p>Each check reports a confidence from 0 to 1 that the part is good. The lowest of the four is the part's
+confidence, and it sets the verdict:</p>
+<table class="keep" style="width:70%">
+  <tr><th>Confidence</th><th>Verdict</th><th>What happens</th></tr>
+  <tr><td class="n">0.75 – 1.00</td><td><span class="pill ok">OK</span></td><td>Accepted automatically</td></tr>
+  <tr><td class="n">0.51 – 0.74</td><td><span class="pill rv">REVIEW</span></td><td>Operator approves or rejects</td></tr>
+  <tr><td class="n">0.00 – 0.50</td><td><span class="pill ng">NOT OKAY</span></td><td>Operator confirms rejection</td></tr>
+</table>
+<p class="sub">Each check's 0-to-1 scale is set during training from how much the good parts themselves vary, so
+"normal variation" means the same thing for every part type.</p>
+</div>
+
+<!-- ============================ 3. CHECKS IN DETAIL ============================ -->
+<div class="sec">
+<h2>3. The four checks</h2>
+
+<h3>Surface — the anomaly model</h3>
+<p>A standard image network, <b>ResNet18</b> pre-trained on ImageNet, is used only as a feature extractor; it is
+never retrained. The prepared image (256×256 px) is described as a grid of <b>1,024 small overlapping patches</b>
+(32×32), each summarised as 384 numbers that capture its local texture and structure.</p>
+<ul>
+  <li><b>Training:</b> the patches from every good photo form a <b>memory bank</b> of normal appearance, sampled down
+  to about 8,000 patches per part.</li>
+  <li><b>Inspection:</b> each patch of the new photo is matched to its nearest normal patch. The distance is how
+  unusual that spot looks. This gives an <b>anomaly map</b> — the red heat map in the dashboard.</li>
+  <li><b>Score:</b> the part's score is its worst region (99th percentile), so one small stain is enough to flag
+  a part that is otherwise perfect.</li>
+  <li><b>Lighting option:</b> <code>--contrast</code> mode judges each patch against the photo's own typical level,
+  cancelling an overall brightness change. Used for the Airbag.</li>
+</ul>
+
+<h3>Outline — shape of the cut</h3>
+<p>The boundary is traced and compared with the boundaries of the good parts after aligning for position, rotation
+and camera angle. A cut, tear or missing tab shows as a stretch of outline that sits away from every good part.</p>
+
+<h3>Hole</h3>
+<p>The punched hole is measured as a fraction of the part's own area. Because both the hole and the part shrink
+together when the camera is further away, the ratio is unaffected by distance. A part with no hole where every
+good part has one fails outright. <span class="sub">Disabled for the Airbag, which has no punched hole.</span></p>
+
+<h3>Dimensions</h3>
+<p>The part is measured from its outline at high resolution:</p>
+<table class="keep">
+  <tr><th style="width:32%">Measurement</th><th>Meaning</th></tr>
+  <tr><td>Max / min width across</td><td>Longest and narrowest caliper width at any angle — needs no orientation</td></tr>
+  <tr><td>Height and width from datum edge</td><td>Measured square to the part's straight reference edge, as a drawing would</td></tr>
+  <tr><td>Outline length, area, circularity</td><td>Overall size and shape</td></tr>
+  <tr><td>Hole diameter, roundness, position</td><td>Per hole; roundness 1.0 is a clean circle</td></tr>
+</table>
+<p>Every value is compared with the good parts' median and spread, or with the drawing's nominal value and tolerance
+where QA provides one. Units depend on calibration:</p>
+<ul>
+  <li><b>Not calibrated (today):</b> lengths are relative to the part's own size. Wrong <i>shape</i> is caught;
+  a part uniformly the wrong <i>size</i> is not.</li>
+  <li><b>Calibrated:</b> one photo of a blank A4 sheet at the station gives true millimetres and removes camera tilt.
+  One calibration per line serves every part run on that line.</li>
+</ul>
+<div class="note keep"><b>A safeguard built in</b>If the good photos disagree with each other too much to set a
+trustworthy band, the dimension check only <i>reports</i> and does not reject parts. It switches itself back on once
+better photos are used. (See §8 for a case where this safeguard let a check switch on too early.)</div>
+</div>
+
+<!-- ============================ 4. LOCALISATION + TRAINING ============================ -->
+<div>
+<h2>4. Pointing at the defect</h2>
+<p>When a part is not OK, each check says <i>where</i> it objects, and every location gets its own box:</p>
+<table class="keep">
+  <tr><th style="width:18%">Box type</th><th style="width:40%">How it is found</th><th>Typical defect</th></tr>
+  <tr><td>Cut / missing</td><td>High-resolution outline compared point by point with every good outline</td><td>Nick, tear, extra notch, notch never cut</td></tr>
+  <tr><td>Surface</td><td>Each separate hot region of the anomaly map, trimmed to its core</td><td>Stain, scratch, smear</td></tr>
+  <tr><td>Hole</td><td>The hole, when the hole check fails</td><td>Torn or wrong-size hole</td></tr>
+</table>
+<p>Edge comparison is done on a 1,536-point outline. The alignment models camera perspective exactly (a
+<i>homography</i>), so a slightly tilted camera does not create false boxes, and a spot is flagged only if it differs
+from <b>every</b> good part — designed notches present on the good parts never flag.</p>
+<p class="sub">On the eight defective sponge photos each visible defect was boxed; eleven of twelve good photos
+received no boxes, and the one that did has a corner and tab genuinely outside every good part.</p>
+
+<h2 style="margin-top:22px">5. Training a new part</h2>
+<ol>
+  <li>Photograph <b>20 or more good parts</b> on the station — different parts, not repeated shots of one — and place
+  them in <code>data/master/&lt;part&gt;/</code>.</li>
+  <li>Keep a separate set of good photos (and any defective ones available) for testing.</li>
+  <li>Run training. It builds, from the good photos only:
+    <ul>
+      <li>the surface memory bank and its normal range,</li>
+      <li>the good outlines and hole size,</li>
+      <li>the measurement bands (plus drawing tolerances if given),</li>
+      <li>the high-resolution outline set used for defect boxes.</li>
+    </ul>
+  </li>
+  <li>Everything is saved as one model file per part, about <b>7–10 MB</b>.</li>
+  <li>Run the evaluation script against the held-out photos before using the model on the line.</li>
+</ol>
+<div class="warn keep"><b>Two rules that protect accuracy</b>
+Never put a damaged part among the training photos — it is learned as normal and that defect then passes forever.
+And never lower the sensitivity to hide a model that rejects its own good photos; that is a photo-quality problem,
+fixed by better or more varied good photos.</div>
+</div>
+
+<!-- ============================ 5. SOFTWARE / DEPLOYMENT ============================ -->
+<div class="sec">
+<h2>6. Software, deployment and computing needs</h2>
+
+<figure class="keep">
+<svg viewBox="0 0 700 250" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker></defs>
+  <g font-size="12">
+    <rect x="10" y="30" width="170" height="190" rx="8" fill="#fff" stroke="#111" stroke-width="1.5"/>
+    <text x="95" y="54" text-anchor="middle" font-weight="700">Inspection station</text>
+    <text x="95" y="82" text-anchor="middle" font-size="10.5">overhead camera</text>
+    <text x="95" y="100" text-anchor="middle" font-size="10.5">LED lighting</text>
+    <text x="95" y="118" text-anchor="middle" font-size="10.5">fixture / placement mark</text>
+    <text x="95" y="150" text-anchor="middle" font-size="10.5" fill="#555">tablet or PC running</text>
+    <text x="95" y="166" text-anchor="middle" font-size="10.5" fill="#555">the operator dashboard</text>
+
+    <rect x="255" y="30" width="200" height="190" rx="8" fill="#f2f5fa" stroke="#1f4e8c" stroke-width="1.5"/>
+    <text x="355" y="54" text-anchor="middle" font-weight="700">Inspection service</text>
+    <text x="355" y="74" text-anchor="middle" font-size="10" fill="#555">Python · FastAPI</text>
+    <text x="355" y="100" text-anchor="middle" font-size="10.5">/api/inspect</text>
+    <text x="355" y="118" text-anchor="middle" font-size="10.5">/api/parts · /api/health</text>
+    <text x="355" y="146" text-anchor="middle" font-size="10.5">PyTorch (ResNet18)</text>
+    <text x="355" y="164" text-anchor="middle" font-size="10.5">NumPy · SciPy · scikit-image</text>
+    <rect x="285" y="180" width="140" height="28" rx="4" fill="#fff" stroke="#1f4e8c"/>
+    <text x="355" y="198" text-anchor="middle" font-size="10">models/&lt;part&gt;.npz</text>
+
+    <rect x="530" y="30" width="160" height="190" rx="8" fill="#fff" stroke="#111" stroke-width="1.5"/>
+    <text x="610" y="54" text-anchor="middle" font-weight="700">Dashboards</text>
+    <text x="610" y="82" text-anchor="middle" font-size="10.5">Operator view</text>
+    <text x="610" y="98" text-anchor="middle" font-size="9.5" fill="#555">fixed line, queue, zoom</text>
+    <text x="610" y="124" text-anchor="middle" font-size="10.5">Supervisor view</text>
+    <text x="610" y="140" text-anchor="middle" font-size="9.5" fill="#555">overview, history, defects</text>
+    <text x="610" y="166" text-anchor="middle" font-size="10.5">Live inspection</text>
+    <text x="610" y="182" text-anchor="middle" font-size="9.5" fill="#555">single-page HTML</text>
+  </g>
+  <line x1="180" y1="110" x2="253" y2="110" stroke="#111" stroke-width="1.5" marker-end="url(#ar2)"/>
+  <text x="216" y="100" text-anchor="middle" font-size="9.5" fill="#555">photo</text>
+  <line x1="455" y1="110" x2="528" y2="110" stroke="#111" stroke-width="1.5" marker-end="url(#ar2)"/>
+  <text x="492" y="100" text-anchor="middle" font-size="9.5" fill="#555">result</text>
+</svg>
+<figcaption>Figure 2. Components. The service can run on the station PC or on a shared server on the plant network.</figcaption>
+</figure>
+
+<h3>Where the time goes</h3>
+<p>Measured on the development laptop (Apple M2, 8 cores, 16 GB, <b>CPU only</b>) with 12 MP phone photos
+(3072×4080), median of repeated runs:</p>
+<table class="keep">
+  <tr><th style="width:34%">Stage</th><th style="width:12%">Good part</th><th style="width:14%">Defective part</th><th>Share of a defective-part scan</th></tr>
+  <tr><td>Prepare (find, straighten, crop)</td><td class="n">660 ms</td><td class="n">660 ms</td><td><span class="bar" style="width:25%"></span> 25%</td></tr>
+  <tr><td><b>Neural network features</b></td><td class="n"><b>18 ms</b></td><td class="n"><b>18 ms</b></td><td><span class="bar" style="width:1%"></span> <b>under 1%</b></td></tr>
+  <tr><td>Match against memory bank</td><td class="n">8 ms</td><td class="n">8 ms</td><td><span class="bar" style="width:.4%"></span> under 1%</td></tr>
+  <tr><td>Outline and hole checks</td><td class="n">115 ms</td><td class="n">115 ms</td><td><span class="bar" style="width:4%"></span> 4%</td></tr>
+  <tr><td>Dimensions</td><td class="n">230 ms</td><td class="n">230 ms</td><td><span class="bar" style="width:9%"></span> 9%</td></tr>
+  <tr><td>Defect boxes</td><td class="n">— <small>(skipped)</small></td><td class="n">1,590 ms</td><td><span class="bar" style="width:61%"></span> 61%</td></tr>
+  <tr><td><b>Total, in the service</b></td><td class="n"><b>≈1.0 s</b></td><td class="n"><b>≈2.6 s</b></td><td class="sub">plus ~55 ms to read the photo file</td></tr>
+</table>
+<div class="note keep"><b>What this means for buying computers</b>
+The neural network is about 1–2% of the work. The rest is geometry on high-resolution photos, which runs on the CPU.
+A GPU would save under 20 ms per part. Faster processing comes from a <b>strong multi-core CPU</b> and from
+<b>not using more camera resolution than needed</b> (§7). A GPU becomes worthwhile only if more deep-learning
+models are added, or many cameras feed one server.</div>
+</div>
+
+<div class="sec">
+<h3>Recommended computing</h3>
+<table class="keep">
+  <tr><th style="width:20%">Setup</th><th style="width:40%">Recommended</th><th>Why</th></tr>
+  <tr><td><b>Pilot</b><br><small>1 station, parts placed by hand</small></td>
+      <td>Any modern laptop or mini PC: 6–8 CPU cores, 16 GB RAM, SSD. No GPU.</td>
+      <td>Matches the measured 1.0–2.6 s per part. Enough for a person placing parts one at a time.</td></tr>
+  <tr><td><b>Production, per line</b><br><small>service on the station</small></td>
+      <td>Fanless industrial PC: 8-core x86 CPU (Core i7 / Ryzen 7 class), 16–32 GB RAM, 256 GB SSD, 2× Gigabit
+      Ethernet (camera + plant network). GPU optional.</td>
+      <td>Keeps inspection working if the network drops. A dedicated camera port avoids sharing bandwidth.</td></tr>
+  <tr><td><b>Production, central</b><br><small>many lines, one server</small></td>
+      <td>Server with 16+ CPU cores, 64 GB RAM. Add an inference GPU (NVIDIA L4 or RTX 4000-class) only when
+      more deep-learning models are introduced.</td>
+      <td>Parts are independent, so throughput scales with CPU cores by running several service workers.</td></tr>
+  <tr><td><b>Edge module</b><br><small>alternative per line</small></td>
+      <td>NVIDIA Jetson Orin NX 16 GB.</td>
+      <td>Compact and low-power. Its strength is the GPU, while this workload is CPU-bound — <b>benchmark with real
+      photos before committing</b>.</td></tr>
+</table>
+<p class="sub"><small>The service currently runs the network on the CPU. Using a GPU needs a one-line device change
+for the network step; the geometry steps would need porting to see a larger benefit.</small></p>
+
+<h3>Rough throughput</h3>
+<p>One service worker on the development laptop handles about <b>55 good parts or 23 defective parts per minute</b>.
+Running one worker per spare CPU core multiplies that. Each result sent to the dashboard is about 0.3 MB, dominated
+by the photo.</p>
+</div>
+
+<!-- ============================ 7. CAMERA / STATION ============================ -->
+<div class="sec">
+<h2>7. Camera, lens and lighting</h2>
+<p>The camera sets the ceiling on what can be measured. Two numbers matter most: <b>pixels per millimetre</b> on
+the part, and <b>how consistently</b> every photo is taken.</p>
+
+<h3>Resolution</h3>
+<p><b>Pixels per mm = image width in pixels ÷ field of view width in mm.</b> The smallest defects of interest
+(alignment notches around 1.5 mm wide and 1 mm deep) need at least about <b>10 px/mm</b> to be clearly visible
+and measured. More is better for measurement precision, but also slower to process.</p>
+<table class="keep">
+  <tr><th>Field of view (width)</th><th>5 MP camera (≈2450 px)</th><th>12 MP camera (≈4000 px)</th><th>Good for</th></tr>
+  <tr><td>150 mm — one part with margin</td><td class="n">≈16 px/mm</td><td class="n">≈27 px/mm</td><td>Parts up to about 110 mm</td></tr>
+  <tr><td>300 mm — A4 sheet fits</td><td class="n">≈8 px/mm</td><td class="n">≈13 px/mm</td><td>Calibrating with a full A4 sheet; larger parts</td></tr>
+</table>
+<p class="sub">The current handheld phone photos work out at roughly 12–13 px/mm. A smaller calibration sheet
+(e.g. A6, 105×148 mm) can be used so the field of view stays tight on the part.</p>
+
+<h3>Camera specification</h3>
+<table class="keep">
+  <tr><th style="width:26%">Item</th><th style="width:34%">Recommendation</th><th>Reason</th></tr>
+  <tr><td>Type</td><td>Industrial machine-vision camera, USB3 or GigE</td><td>Fixed settings every shot; no auto-crop, beautify or HDR as phones apply</td></tr>
+  <tr><td>Resolution</td><td>5 MP (single part) to 12 MP (A4 field)</td><td>≥10 px/mm on the part, see table above</td></tr>
+  <tr><td>Colour</td><td>Colour sensor</td><td>Print and ink defects on the Airbag need colour; one camera type for every line</td></tr>
+  <tr><td>Shutter</td><td>Global shutter if parts move on a conveyor; rolling shutter acceptable for parts placed and still</td><td>Rolling shutter skews moving parts, which reads as an outline defect</td></tr>
+  <tr><td>Exposure, focus, white balance</td><td>All fixed manually, never automatic</td><td>Automatic changes shift the background contrast the part is found by</td></tr>
+  <tr><td>Examples</td><td colspan="2">Basler ace 2, Teledyne FLIR Blackfly S, Hikrobot MV-CS series. <small>Examples of the class only — confirm sensor, lens mount and SDK support with a vendor.</small></td></tr>
+</table>
+
+<h3>Lens</h3>
+<ul>
+  <li>Fixed focal length, C-mount, <b>low distortion (under 1%)</b>. No zoom lenses — they drift.</li>
+  <li>Focal length ≈ <b>sensor width × working distance ÷ field of view</b>. Example: 1.1″ sensor (14.1 mm wide),
+  camera 600 mm above the table, 300 mm field → 14.1 × 600 ÷ 300 ≈ 28 mm, so a 25 mm lens.</li>
+  <li>For the highest measurement accuracy, a <b>telecentric lens</b> removes size error from part thickness and
+  height, at significantly higher cost and a small field of view.</li>
+  <li>Lock focus and aperture with the set screws once set.</li>
+</ul>
+</div>
+
+<div class="sec">
+<h3>Lighting and background</h3>
+<ul>
+  <li><b>Diffuse, even light</b> — an LED panel or a dome over the part. No single lamp to one side: shadows move the
+  detected edge and read as outline defects.</li>
+  <li><b>Strong contrast with the background</b> — dark sponge on a white surface is ideal. The part is found by
+  contrast; a white part would need a dark background.</li>
+  <li><b>Shield from daylight and overhead factory lighting</b>, which change through a shift.</li>
+  <li><b>Optional backlight</b> (part on a light table) gives a perfectly crisp silhouette for outline and dimension
+  checks, but hides the surface. It would need a second photo per part and a software change.</li>
+</ul>
+
+<figure class="keep">
+<svg viewBox="0 0 700 330" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+  <!-- stand -->
+  <rect x="120" y="30" width="10" height="260" fill="#9a9a9a"/>
+  <rect x="120" y="40" width="200" height="8" fill="#9a9a9a"/>
+  <!-- camera -->
+  <rect x="290" y="30" width="60" height="42" rx="4" fill="#111"/>
+  <rect x="306" y="72" width="28" height="22" fill="#333"/>
+  <text x="365" y="52" font-size="12" font-weight="700">Camera</text>
+  <text x="365" y="68" font-size="10.5" fill="#555">pointing straight down, fixed height</text>
+  <!-- view cone -->
+  <polygon points="310,94 330,94 470,262 170,262" fill="#1f4e8c" opacity=".08"/>
+  <line x1="310" y1="94" x2="170" y2="262" stroke="#1f4e8c" stroke-dasharray="4 3"/>
+  <line x1="330" y1="94" x2="470" y2="262" stroke="#1f4e8c" stroke-dasharray="4 3"/>
+  <!-- lights -->
+  <rect x="200" y="120" width="70" height="10" rx="3" fill="#f2c94c" stroke="#b58a00"/>
+  <rect x="370" y="120" width="70" height="10" rx="3" fill="#f2c94c" stroke="#b58a00"/>
+  <text x="455" y="129" font-size="10.5" fill="#555">diffuse LED lighting, both sides</text>
+  <!-- table and part -->
+  <rect x="100" y="262" width="440" height="14" fill="#e9e9e9" stroke="#999"/>
+  <rect x="160" y="256" width="320" height="6" fill="#fff" stroke="#bbb"/>
+  <path d="M270 256 Q290 238 330 240 L372 244 L372 256 Z" fill="#111"/>
+  <text x="560" y="262" font-size="10.5" fill="#555">white background,</text>
+  <text x="560" y="276" font-size="10.5" fill="#555">placement mark on table</text>
+  <!-- working distance -->
+  <line x1="610" y1="94" x2="610" y2="252" stroke="#555" marker-start="url(#ar3)" marker-end="url(#ar3)"/>
+  <text x="620" y="178" font-size="10.5" fill="#555">working</text>
+  <text x="620" y="192" font-size="10.5" fill="#555">distance</text>
+  <!-- field of view -->
+  <line x1="170" y1="298" x2="470" y2="298" stroke="#555" marker-start="url(#ar3)" marker-end="url(#ar3)"/>
+  <text x="320" y="316" text-anchor="middle" font-size="10.5" fill="#555">field of view — part fully inside, with margin</text>
+  <!-- pc -->
+  <rect x="10" y="200" width="90" height="50" rx="5" fill="#fff" stroke="#111"/>
+  <text x="55" y="222" text-anchor="middle" font-size="10.5" font-weight="700">Station PC</text>
+  <text x="55" y="238" text-anchor="middle" font-size="9.5" fill="#555">USB3 / GigE</text>
+</svg>
+<figcaption>Figure 3. Recommended station layout (not to scale).</figcaption>
+</figure>
+
+<h3>Setting up a station — checklist</h3>
+<ol>
+  <li>Mount the camera rigidly, pointing straight down, at a fixed height. Tape or bolt the stand.</li>
+  <li>Set lighting so the part has no hard shadow and no glare.</li>
+  <li>Fix exposure, focus and white balance manually.</li>
+  <li>Mark where parts are placed, near the centre of the frame.</li>
+  <li>Take <b>one calibration photo</b> of a blank sheet of known size, then remove the sheet. The tool reports the
+  camera tilt; under 3° is good.</li>
+  <li>Shoot the good training photos on this station, whole part in frame, part lying flat.</li>
+  <li>Check consistency: photograph one part 30 times, lifting and replacing it each time. Measurements should
+  agree within about 1–2%. If not, fix the setup before training.</li>
+</ol>
+</div>
+
+<!-- ============================ 8. LIMITS ============================ -->
+<div class="sec">
+<h2>8. Known issues and next steps</h2>
+
+<div class="warn keep"><b>Airbag: good parts rejected by the dimension check (fix identified)</b>
+The Airbag model was trained on 6 near-identical photos. Their measurements agreed within 0.2%, so the check
+switched itself on — but it only tested those same 6 photos against a band built from themselves. Held-out good
+Airbag photos differ by 2–8% and are all rejected on "dimension". With that check set to report-only, the Airbag
+passes 4 of 4 good parts and still catches 2 of 2 defects.
+<br><b>Fix:</b> decide whether to enforce using leave-one-out (each photo tested against a band
+it did not help build) and require a minimum number of training photos; then retrain.</div>
+
+<table class="keep">
+  <tr><th style="width:30%">Area</th><th style="width:38%">Current state</th><th>Next step</th></tr>
+  <tr><td>Photo capture</td><td>Handheld phone photos, varying distance and angle</td><td>Fixed station per §7; reshoot training photos</td></tr>
+  <tr><td>Real millimetres</td><td>Measurements are relative to part size</td><td>One calibration photo per line</td></tr>
+  <tr><td>Drawing tolerances</td><td>Compared with good photos' average; drawing values supported but not yet supplied</td><td>Obtain nominal sizes and tolerances from QA / control plan</td></tr>
+  <tr><td>Training data</td><td>12 sponge and 6 airbag photos</td><td>20+ varied good parts per product; more defect samples for testing</td></tr>
+  <tr><td>Result storage</td><td>Scans live only in the browser session</td><td>Store results and photos in a database for history, audit and traceability</td></tr>
+  <tr><td>Serial numbers</td><td>Parts numbered 1, 2, 3 in scan order</td><td>Read part serial or barcode at the station</td></tr>
+  <tr><td>Dashboard demo data</td><td>Overview counts, history and defect log use sample data</td><td>Connect to stored results</td></tr>
+  <tr><td>Fault type</td><td>Reports which check failed and where</td><td>Classify cut / stain / scratch for the operator's reason text</td></tr>
+  <tr><td>Test coverage</td><td>Small held-out test sets</td><td>Larger labelled test sets before go-live; track false-reject rate on the line</td></tr>
+</table>
+
+<h3>Glossary</h3>
+<table class="keep">
+  <tr><td style="width:24%"><b>Master / good photos</b></td><td>Photos of known-good parts the model is trained on</td></tr>
+  <tr><td><b>Anomaly map</b></td><td>Per-region score of how unusual each part of the photo looks; shown as the heat map</td></tr>
+  <tr><td><b>Memory bank</b></td><td>The stored patch descriptions from good parts that new photos are matched against</td></tr>
+  <tr><td><b>Confidence</b></td><td>0–1 score that the part is good; the lowest of the four checks</td></tr>
+  <tr><td><b>Limit used</b></td><td>How far a measurement has moved toward rejection; 100% is the reject point</td></tr>
+  <tr><td><b>Homography</b></td><td>The exact geometric correction for a camera looking at a flat surface from an angle</td></tr>
+  <tr><td><b>Calibration photo</b></td><td>One photo of a sheet of known size that converts pixels to millimetres for a station</td></tr>
+  <tr><td><b>px/mm</b></td><td>Pixels per millimetre on the part — the camera's measuring resolution</td></tr>
+</table>
+</div>
+
+</body>
+</html>

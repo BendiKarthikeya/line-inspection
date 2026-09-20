@@ -18,8 +18,9 @@ import numpy as np
 from PIL import Image
 
 from inspector import (VALID_EXT, FeatureExtractor, Model, Roi, contrast_map,
-                       image_score, load_image, part_descriptors, patch_distances,
-                       robust_z, score_against, signature, hole_metrics)
+                       image_score, load_image, normalize_part, part_descriptors,
+                       patch_distances, robust_z, score_against, signature,
+                       hole_metrics)
 
 MIN_TO_RUN, MIN_RECOMMENDED = 4, 20
 
@@ -82,19 +83,43 @@ def _dimensions(paths, roi, args):
     from measure import (FEATURES, measure_part, prepare, redatum, shape_ratios,
                          station_from_calibration, station_from_known, to_mm)
 
-    station = station_from_calibration(args.station) if args.station else None
-    rows = []
+    if args.aruco_mm:
+        station = {"aruco": {"size_mm": args.aruco_mm, "id": args.aruco_id,
+                             "dict": args.aruco_dict},
+                   "source": f"ArUco {args.aruco_dict} id {args.aruco_id}, "
+                             f"{args.aruco_mm:g} mm, in every photo"}
+    else:
+        station = station_from_calibration(args.station) if args.station else None
+    rows, no_marker, tilts = [], [], []
     for path in paths:
         img = load_image(path, roi)
-        view, ppmm = prepare(img, station)
+        if args.aruco_mm:
+            from aruco import detect, corner_angle_error
+            q = detect(img, args.aruco_id, args.aruco_dict)
+            if q is None:
+                # a master without a visible marker has no mm scale; leaving it out
+                # is safer than guessing one
+                no_marker.append(path.name)
+                continue
+            tilts.append(corner_angle_error(q))
+            view, ppmm = prepare(img, station, q)
+        else:
+            view, ppmm = prepare(img, station)
         m = measure_part(view)
         if m is not None:
             rows.append((m, view.size[0], ppmm))
+    if args.aruco_mm:
+        print(f"\nMarker:      found in {len(paths) - len(no_marker)} of {len(paths)} masters"
+              + (f", camera tilt up to {max(tilts):.1f} deg" if tilts else ""))
+        for name in no_marker:
+            print(f"  no marker in {name} -- left out of the measurements")
+        if tilts and max(tilts) > 3:
+            print("  tilt over 3 deg: square the camera up to the table for best mm accuracy")
     if len(rows) < MIN_TO_RUN:
         print(f"Dimensions:  measured only {len(rows)} masters -- check disabled.")
         return None, None
 
-    # scale from a typed reference dimension, if no station file was given
+    # scale from a typed reference dimension, if nothing better was given
     if station is None and args.ref_mm:
         px = float(np.median([m[args.ref_feature] for m, _, _ in rows]))
         w = int(np.median([w for _, w, _ in rows]))
@@ -207,14 +232,35 @@ def _dimensions(paths, roi, args):
     # by the same percentage the scale is wrong and the parts are fine; if one
     # feature is off on its own, the parts really are drifting and the "golden"
     # masters are not golden. Nothing else can tell those two apart.
-    spec = {n: r for n, r in feats.items() if "nominal" in r}
-    if spec:
+    from specs import load as load_spec, path_for
+    spec_file = path_for(args.part)
+    file_spec, spec_problems = load_spec(spec_file)
+    if file_spec and unit != "mm":
+        print(f"\n  {spec_file.name} ignored: drawing values are mm, and this model "
+              "measures proportions.\n  Train with --aruco-mm to use it.")
+        file_spec = {}
+    for msg in spec_problems:
+        print(f"  spec problem: {msg}")
+    # drawing target per dimension: the spec file wins over --nominal
+    drawing = {n: r["nominal"] for n, r in feats.items() if "nominal" in r}
+    drawing.update({n: v["nominal"] for n, v in file_spec.items()
+                    if "nominal" in v and n in feats})
+    if file_spec:
+        missing = [n for n in ("datum_h", "datum_w", "hole_d") if n in feats and n not in file_spec]
+        print(f"\n  {spec_file.name}: applied at inspection for {', '.join(file_spec) or 'nothing'}"
+              + (f"; {', '.join(missing)} use the masters' average" if missing else ""))
+    elif unit == "mm":
+        print(f"\n  No {spec_file.name}: every dimension uses the masters' average. "
+              f"Add specs/{args.part}.json\n  with drawing values when QA has them "
+              "-- no retraining needed.")
+    if drawing:
         print("\n  masters vs drawing:")
         offs = []
-        for n, r in spec.items():
-            off = 100 * (r["median"] - r["nominal"]) / r["nominal"]
+        for n, nominal in drawing.items():
+            med = feats[n]["median"]
+            off = 100 * (med - nominal) / nominal
             offs.append(off)
-            print(f"    {n:18s} masters {r['median']:9.3f}  drawing {r['nominal']:9.3f}"
+            print(f"    {n:18s} masters {med:9.3f}  drawing {nominal:9.3f}"
                   f"  {off:+6.1f}%")
         if len(offs) > 1 and max(offs) - min(offs) < 1.0 and abs(np.mean(offs)) > 1.0:
             print(f"    All off by about {np.mean(offs):+.1f}% together -- that is a "
@@ -275,6 +321,13 @@ def main():
     ap.add_argument("--normalize", action="store_true",
                     help="cut the part out of the background, straighten and rescale it "
                          "(use for handheld shots; unnecessary with a fixed camera)")
+    ap.add_argument("--aruco-mm", type=float, default=None,
+                    help="measure in mm from an ArUco marker in every photo: the printed "
+                         "size of its outer black square, measured with a ruler, e.g. "
+                         "40.0. Works even if the camera moves. Takes priority over "
+                         "--station and --ref-mm")
+    ap.add_argument("--aruco-id", type=int, default=0, help="marker ID to look for")
+    ap.add_argument("--aruco-dict", default="DICT_4X4_50", help="ArUco dictionary")
     ap.add_argument("--station", default=None,
                     help="camera calibration JSON from calibrate.py. Gives every "
                          "measurement in real millimetres and squares up a tilted "
@@ -327,16 +380,27 @@ def main():
                     for a in (0, 90, 180, 270)]
         return out
 
+    def clean(path):
+        """The photo as the checks must see it: with the marker painted out, exactly
+        as inspect() does at run time. Train on one and inspect on the other and the
+        surface bank would learn a marker-shaped patch as normal."""
+        im = load_image(path, roi)
+        if args.aruco_mm:
+            from aruco import detect, paint_out_in_photo
+            im = paint_out_in_photo(im, detect(im, args.aruco_id, args.aruco_dict))
+        return im
+
     per_image, sils, sigs, holes = [], [], [], []
     for n, path in enumerate(paths):
-        im = load_image(path, roi, args.normalize)
+        base = clean(path)
+        im = normalize_part(base) if args.normalize else base
         per_image.append(fx(variants(im)))          # (K, P, D)
         if args.normalize and args.shape_check:
-            sils.append(part_descriptors(load_image(path, roi)))
+            sils.append(part_descriptors(base))
         if not args.no_outline:
-            sigs.append(signature(load_image(path, roi), whiten=not args.square_on))
+            sigs.append(signature(base, whiten=not args.square_on))
         if not args.no_hole:
-            holes.append(hole_metrics(load_image(path, roi)))
+            holes.append(hole_metrics(base))
         print(f"  embedded {n + 1}/{len(paths)}", end="\r")
     n_var = per_image[0].shape[0]
     feats = np.stack(per_image)                     # (N, K, P, D)
@@ -415,7 +479,7 @@ def main():
     if not args.no_outline:
         from edges import build_refs, outline
         t1 = time.time()
-        edge_refs, edge_cal = build_refs([outline(load_image(p, roi)) for p in paths])
+        edge_refs, edge_cal = build_refs([outline(clean(p)) for p in paths])
         if edge_cal:
             print(f"Edge boxes:  {edge_cal['n']} master outlines at full resolution; "
                   f"normal roughness {edge_cal['base_p99']:.4f}, flags past "

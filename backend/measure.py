@@ -321,7 +321,7 @@ def station_from_known(feature: str, mm: float, px: float, img_width: int,
                       f"({px:.1f}px)"}
 
 
-def prepare(img: Image.Image, station: dict | None):
+def prepare(img: Image.Image, station: dict | None, corners=None):
     """-> (the view to measure, px_per_mm or None).
 
     Where the station carries a homography the photo is warped square-on first,
@@ -331,6 +331,12 @@ def prepare(img: Image.Image, station: dict | None):
     """
     if not station:
         return img, None
+    if station.get("aruco"):
+        # a marker in every photo: scale and tilt come from this photo itself
+        from aruco import rectify as by_marker
+        a = station["aruco"]
+        r = by_marker(img, a["size_mm"], a["id"], a["dict"], corners=corners)
+        return (img, None) if r is None else (r[0], r[1])
     if station.get("homography"):
         from calibrate import rectify                 # only needed when warping
         H = np.array(station["homography"], dtype=float)

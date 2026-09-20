@@ -608,6 +608,7 @@ class Model:
         self.station = station          # camera calibration: scale, and the warp that
                                         # squares up a tilted view. Belongs to the LINE,
                                         # not the part -- every part on that line shares it
+        self.spec_path = None           # specs/<part>.json, set by load(); drawing values
         self.edge_refs = edge_refs      # (M, N, 2) master outlines at full resolution,
         self.edge_cal = edge_cal        # in one frame -- what edges.py pinpoints cuts against
 
@@ -638,7 +639,7 @@ class Model:
     def load(cls, path: Path) -> "Model":
         z = np.load(path, allow_pickle=False)
         side = json.loads(str(z["sidecar"]))
-        return cls(z["bank"], side["cal"], Roi(**side["roi"]), side["grid"],
+        model = cls(z["bank"], side["cal"], Roi(**side["roi"]), side["grid"],
                    side["meta"], side.get("normalize", False),
                    z["shapes"] if "shapes" in z.files else None,
                    side.get("shape_cal"),
@@ -650,6 +651,9 @@ class Model:
                    side.get("dim_cal"), side.get("station"),
                    z["edge_refs"] if "edge_refs" in z.files else None,
                    side.get("edge_cal"))
+        from specs import path_for
+        model.spec_path = path_for(Path(path).stem)
+        return model
 
     # ---- inference ----
     def score(self, img: Image.Image, fx: FeatureExtractor):
@@ -725,7 +729,25 @@ class Model:
         return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
 
     # ---- dimensions ----
-    def measure(self, img: Image.Image) -> dict | None:
+    # ---- ArUco marker ----
+    @property
+    def marker(self) -> dict | None:
+        return (self.station or {}).get("aruco")
+
+    def find_marker(self, img: Image.Image):
+        """The marker's corners in this photo, or None -- found once per scan."""
+        if not self.marker:
+            return None
+        from aruco import detect
+        return detect(img, self.marker["id"], self.marker["dict"])
+
+    def clean_photo(self, img: Image.Image, corners) -> Image.Image:
+        if corners is None:
+            return img
+        from aruco import paint_out_in_photo
+        return paint_out_in_photo(img, corners)
+
+    def measure(self, img: Image.Image, corners=None, searched: bool = False) -> dict | None:
         """Measure the part and compare every dimension against the masters.
 
         Answers a question none of the other checks can. Texture scoring
@@ -737,63 +759,81 @@ class Model:
 
         if not self.dim_cal:
             return None
-        view, px_per_mm = prepare(img, self.station)
+        unit = self.dim_cal.get("unit", "ratio")
+        if unit == "mm" and self.marker and corners is None and not searched:
+            corners = self.find_marker(img)       # inspect() has usually looked already
+        view, px_per_mm = prepare(img, self.station, corners)
+        if unit == "mm" and not px_per_mm:
+            # Say so rather than stay silent: a missing table reads as "nothing to
+            # report", and a wrong scale would be worse than no numbers at all.
+            return {"unit": "mm", "px_per_mm": None, "features": {}, "worst_sigma": 0.0,
+                    "n_holes": None, "rectified": False,
+                    "error": ("Marker not visible — keep the whole marker and its white "
+                              "border in the photo" if self.marker else "No mm scale")}
         m = measure_part(view, self.dim_cal.get("datum_offset"))
         if m is None:
             return None
 
-        # "mm" needs a calibrated station. "ratio" is every length over sqrt(area),
-        # which cancels camera distance exactly -- it cannot see a part that is
-        # uniformly the wrong size, but it catches one of the wrong shape, and it
-        # needs no calibration at all.
-        unit = self.dim_cal.get("unit", "ratio")
+        # "mm" needs a scale -- the marker, or a calibrated station. "ratio" is every
+        # length over sqrt(area), which cancels camera distance exactly: it cannot
+        # see a part uniformly the wrong size, but catches one of the wrong shape.
         if unit == "mm":
-            if not px_per_mm:
-                return None
             vals = to_mm(m, px_per_mm)
         else:
             vals = shape_ratios(m)
 
+        # Drawing values from specs/<part>.json win; anything not in the file, or a
+        # part with no file, falls back to the golden masters. The file is re-read
+        # when it changes, so a corrected tolerance needs no retraining.
+        from specs import load as load_spec
+        spec, spec_problems = load_spec(self.spec_path) if unit == "mm" else ({}, [])
+        if unit != "mm" and self.spec_path is not None and self.spec_path.exists():
+            spec_problems = [f"{self.spec_path.name} ignored: this model does not measure "
+                             "in mm (train with --aruco-mm)"]
+
+        sens = self.dim_cal.get("sensitivity", 4.0)
+        feats = self.dim_cal.get("features", {})
+        names = list(feats) + [n for n in spec if n not in feats]
         out, worst = {}, 0.0
-        for name, ref in self.dim_cal.get("features", {}).items():
+        for name in names:
             v = vals.get(name)
             if v is None:
                 continue
-            # The drawing's target where QA supplied one, the masters' average
-            # otherwise. Without this a batch of uniformly undersize masters
-            # becomes the definition of correct, and every part matching that
-            # batch passes however far off the drawing it really is.
-            target = ref.get("nominal", ref["median"])
+            ref = feats.get(name, {})
+            s_ = spec.get(name.split("/")[0], {})
+            # target: drawing nominal (file, then training flag), else masters' average
+            target = s_.get("nominal", ref.get("nominal", ref.get("median")))
+            tol = s_.get("tol", ref.get("tol"))
+            if target is None or (tol is None and "sigma" not in ref):
+                continue            # listed in the file but neither measured by the
+                                    # masters nor given a tolerance: nothing to judge by
             dev = v - target
             sigma = max(ref.get("sigma", 0.0), abs(target) * 1e-4, 1e-9)
             z = abs(dev) / sigma
-            worst = max(worst, z)
-            tol = ref.get("tol")
-            sens = self.dim_cal.get("sensitivity", 4.0)
 
-            # How far through the reject band this dimension sits, as a
-            # percentage. The dashboard already reports the surface check this
-            # way ("worst region is at 47% of the reject limit"), and a bare
-            # in/out verdict hides everything that matters in between: a hole 15%
-            # oversize is most of the way to rejection and reads identically to a
-            # perfect one if all you print is "in band".
+            # How far through the allowance this dimension sits. With a drawing
+            # tolerance the allowance IS the tolerance; without one it is the
+            # masters' own spread times the sensitivity.
             limit = abs(dev) / tol if tol is not None else z / max(sens, 1e-9)
+            # the verdict follows the same allowance the table shows
+            worst = max(worst, limit * sens)
             out[name] = {
                 "value": float(v), "master": float(target),
-                "from_spec": "nominal" in ref,
+                "from_spec": "nominal" in s_ or "nominal" in ref,
+                "reference": ("drawing" if ("nominal" in s_ or "nominal" in ref)
+                              else "masters"),
                 "dev": float(dev),
                 "dev_pct": float(100 * dev / target) if target else None,
                 "sigma": float(z), "tol": tol,
                 "limit_pct": float(100 * limit),
-                # in-spec is the drawing's call where a tolerance was supplied;
-                # where it was not, the masters' own spread is the only band there
-                # is. "watch" is the half of the band nearest the limit -- drift
-                # worth seeing before it becomes a reject.
                 "status": "out" if limit > 1.0 else "watch" if limit > 0.5 else "ok",
             }
         return {"unit": unit, "px_per_mm": px_per_mm, "features": out,
                 "worst_sigma": float(worst), "n_holes": m.get("n_holes"),
-                "rectified": bool(self.station)}
+                "rectified": bool(self.station),
+                "spec_file": (self.spec_path.name if self.spec_path is not None
+                              and self.spec_path.exists() else None),
+                "spec_problems": spec_problems}
 
     def dimension_confidence(self, meas: dict | None) -> float | None:
         """None when the check is report-only -- the measurements are still
@@ -937,7 +977,12 @@ class Model:
         """`img` is the RAW photo. Texture scoring wants the part cut out and
         straightened; the outline check must see the original, since normalising
         redraws the very boundary it is trying to measure."""
-        raw = img
+        photo = img
+        corners = self.find_marker(photo)
+        # every check below works on the photo with the marker painted out: it is a
+        # dark, sharp-edged square, and the part is found as exactly that. Only the
+        # measurement goes back to the untouched photo, which needs the marker.
+        raw = img = self.clean_photo(photo, corners)
         tf, out_size, sil = None, 320, None
         if self.normalize:
             img, sil, tf = _normalize(img, out_size, want_tf=True)
@@ -951,7 +996,7 @@ class Model:
         out_conf = self.outline_confidence(out_score)
         hole_sig, hole_ratio, hole_box = self.hole_score(raw)
         hole_conf = self.hole_confidence(hole_sig)
-        meas = self.measure(raw)
+        meas = self.measure(photo, corners, searched=True)
         dim_conf = self.dimension_confidence(meas)
 
         # four independent ways to be wrong; a part has to clear all of them
@@ -982,4 +1027,5 @@ class Model:
                 "hole_ratio": hole_ratio, "hole_confidence": hole_conf,
                 "dimension_confidence": dim_conf, "measurements": meas,
                 "failed": failed, "defect_box": box, "defect_boxes": boxes,
-                "raw_size": list(raw.size), "verdict": verdict, "anomaly_map": amap}
+                "raw_size": list(raw.size), "verdict": verdict, "anomaly_map": amap,
+                "clean_photo": raw}
