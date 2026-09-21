@@ -1,0 +1,15 @@
+{
+  "unit": "mm",
+  "hole_d": {
+    "nominal": 20.0,
+    "tol": 1.5
+  },
+  "datum_w": {
+    "nominal": 220.0,
+    "tol": 15.0
+  },
+  "datum_h": {
+    "nominal": 140.0,
+    "tol": 20.0
+  }
+}

@@ -571,6 +571,39 @@ def contrast_map(dists: np.ndarray, floor: float = CONTRAST_FLOOR) -> np.ndarray
     return dists / max(float(np.median(dists)), floor)
 
 
+_SOURCE_OF = {"outline": "edge", "surface": "surface", "hole": "hole", "dimension": "edge"}
+
+
+def _overlap(a, b) -> float:
+    """Fraction of the SMALLER box covered by the other. A small box sitting
+    inside a big one is the same finding twice, however different their areas."""
+    x0, y0 = max(a[0], b[0]), max(a[1], b[1])
+    x1 = min(a[0] + a[2], b[0] + b[2])
+    y1 = min(a[1] + a[3], b[1] + b[3])
+    inter = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    small = min(a[2] * a[3], b[2] * b[3])
+    return inter / small if small > 0 else 0.0
+
+
+def _scale_confidence(score: float | None, lo: float, hi: float) -> float | None:
+    """Map raw deviation/anomaly score -> 0..1 confidence that the part is good.
+
+    Scores <= lo receive 1.00 (within normal good variation).
+    Scores between lo and hi scale linearly from 1.00 down to 0.50 (review threshold).
+    Scores beyond hi decay smoothly from 0.50 down towards 0.05 rather than dropping
+    hard to 0.00, giving a realistic non-zero confidence percentage.
+    """
+    if score is None:
+        return None
+    if score <= lo:
+        return 1.0
+    span = max(hi - lo, 1e-6)
+    if score <= hi:
+        return float(1.0 - 0.50 * ((score - lo) / span))
+    excess = (score - hi) / span
+    return float(max(0.05, 0.50 / (1.0 + excess)))
+
+
 class Model:
     """A trained reference bank for one part type, plus its calibration."""
 
@@ -578,7 +611,9 @@ class Model:
                  normalize: bool = False, shapes: np.ndarray | None = None,
                  shape_cal: dict | None = None, contours: np.ndarray | None = None,
                  contour_cal: dict | None = None, hole_cal: dict | None = None,
-                 contrast: bool = False):
+                 contrast: bool = False, dim_cal: dict | None = None,
+                 station: dict | None = None, edge_refs: np.ndarray | None = None,
+                 edge_cal: dict | None = None):
         self.bank, self.cal, self.roi, self.grid, self.meta = bank, cal, roi, grid, meta
         self.normalize = normalize
         self.contrast = contrast        # score each patch against this photo's own
@@ -588,6 +623,13 @@ class Model:
         self.contours = contours        # (M, N, 2) normalised outlines of the good parts
         self.contour_cal = contour_cal
         self.hole_cal = hole_cal        # punched-hole size across the good parts
+        self.dim_cal = dim_cal          # measured size of the good parts, in mm or px
+        self.station = station          # camera calibration: scale, and the warp that
+                                        # squares up a tilted view. Belongs to the LINE,
+                                        # not the part -- every part on that line shares it
+        self.spec_path = None           # specs/<part>.json, set by load(); drawing values
+        self.edge_refs = edge_refs      # (M, N, 2) master outlines at full resolution,
+        self.edge_cal = edge_cal        # in one frame -- what edges.py pinpoints cuts against
 
     # ---- persistence ----
     def save(self, path: Path):
@@ -597,6 +639,8 @@ class Model:
             extra["shapes"] = self.shapes
         if self.contours is not None:
             extra["contours"] = self.contours
+        if self.edge_refs is not None:
+            extra["edge_refs"] = self.edge_refs
         np.savez_compressed(
             path, bank=self.bank, **extra,
             sidecar=np.array(json.dumps({
@@ -605,6 +649,8 @@ class Model:
                 "normalize": self.normalize, "contrast": self.contrast,
                 "shape_cal": self.shape_cal,
                 "contour_cal": self.contour_cal, "hole_cal": self.hole_cal,
+                "dim_cal": self.dim_cal, "station": self.station,
+                "edge_cal": self.edge_cal,
             })),
         )
 
@@ -612,13 +658,21 @@ class Model:
     def load(cls, path: Path) -> "Model":
         z = np.load(path, allow_pickle=False)
         side = json.loads(str(z["sidecar"]))
-        return cls(z["bank"], side["cal"], Roi(**side["roi"]), side["grid"],
+        model = cls(z["bank"], side["cal"], Roi(**side["roi"]), side["grid"],
                    side["meta"], side.get("normalize", False),
                    z["shapes"] if "shapes" in z.files else None,
                    side.get("shape_cal"),
                    z["contours"] if "contours" in z.files else None,
                    side.get("contour_cal"), side.get("hole_cal"),
-                   side.get("contrast", False))
+                   side.get("contrast", False),
+                   # absent from every model trained before measurement existed;
+                   # those keep working, with the dimension check simply off
+                   side.get("dim_cal"), side.get("station"),
+                   z["edge_refs"] if "edge_refs" in z.files else None,
+                   side.get("edge_cal"))
+        from specs import path_for
+        model.spec_path = path_for(Path(path).stem)
+        return model
 
     # ---- inference ----
     def score(self, img: Image.Image, fx: FeatureExtractor):
@@ -640,7 +694,7 @@ class Model:
         if score is None or not self.shape_cal:
             return None
         lo, hi = self.shape_cal["conf_lo"], self.shape_cal["conf_hi"]
-        return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
+        return _scale_confidence(score, lo, hi)
 
     # ---- outline ----
     def outline_score(self, img: Image.Image):
@@ -665,7 +719,7 @@ class Model:
         if score is None or not self.contour_cal:
             return None
         lo, hi = self.contour_cal["conf_lo"], self.contour_cal["conf_hi"]
-        return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
+        return _scale_confidence(score, lo, hi)
 
     # ---- punched hole ----
     def hole_score(self, img: Image.Image):
@@ -689,14 +743,134 @@ class Model:
         if score is None or not self.hole_cal:
             return None
         if not np.isfinite(score):          # no hole found where one is expected
-            return 0.0
+            return 0.05
         lo, hi = self.hole_cal["conf_lo"], self.hole_cal["conf_hi"]
-        return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
+        return _scale_confidence(score, lo, hi)
+
+    # ---- dimensions ----
+    # ---- ArUco marker ----
+    @property
+    def marker(self) -> dict | None:
+        return (self.station or {}).get("aruco")
+
+    def find_marker(self, img: Image.Image):
+        """The marker's corners in this photo, or None -- found once per scan."""
+        if not self.marker:
+            return None
+        from aruco import detect
+        return detect(img, self.marker["id"], self.marker["dict"])
+
+    def clean_photo(self, img: Image.Image, corners) -> Image.Image:
+        if corners is None:
+            return img
+        from aruco import paint_out_in_photo
+        return paint_out_in_photo(img, corners)
+
+    def measure(self, img: Image.Image, corners=None, searched: bool = False) -> dict | None:
+        """Measure the part and compare every dimension against the masters.
+
+        Answers a question none of the other checks can. Texture scoring
+        normalises size away on purpose, so a part built 10% too small matches
+        the bank perfectly and passes -- the patches all look right, there are
+        just fewer of them. Only measuring catches that.
+        """
+        from measure import measure_part, prepare, shape_ratios, to_mm  # avoids a cycle
+
+        if not self.dim_cal:
+            return None
+        unit = self.dim_cal.get("unit", "ratio")
+        if unit == "mm" and self.marker and corners is None and not searched:
+            corners = self.find_marker(img)       # inspect() has usually looked already
+        view, px_per_mm = prepare(img, self.station, corners)
+        if unit == "mm" and not px_per_mm:
+            # Say so rather than stay silent: a missing table reads as "nothing to
+            # report", and a wrong scale would be worse than no numbers at all.
+            return {"unit": "mm", "px_per_mm": None, "features": {}, "worst_sigma": 0.0,
+                    "n_holes": None, "rectified": False,
+                    "error": ("Marker not visible — keep the whole marker and its white "
+                              "border in the photo" if self.marker else "No mm scale")}
+        m = measure_part(view, self.dim_cal.get("datum_offset"))
+        if m is None:
+            return None
+
+        # "mm" needs a scale -- the marker, or a calibrated station. "ratio" is every
+        # length over sqrt(area), which cancels camera distance exactly: it cannot
+        # see a part uniformly the wrong size, but catches one of the wrong shape.
+        if unit == "mm":
+            vals = to_mm(m, px_per_mm)
+        else:
+            vals = shape_ratios(m)
+
+        # Drawing values from specs/<part>.json win; anything not in the file, or a
+        # part with no file, falls back to the golden masters. The file is re-read
+        # when it changes, so a corrected tolerance needs no retraining.
+        from specs import load as load_spec
+        spec, spec_problems = load_spec(self.spec_path) if unit == "mm" else ({}, [])
+        if unit != "mm" and self.spec_path is not None and self.spec_path.exists():
+            spec_problems = [f"{self.spec_path.name} ignored: this model does not measure "
+                             "in mm (train with --aruco-mm)"]
+
+        sens = self.dim_cal.get("sensitivity", 4.0)
+        feats = self.dim_cal.get("features", {})
+        names = list(feats) + [n for n in spec if n not in feats]
+        out, worst = {}, 0.0
+        for name in names:
+            v = vals.get(name)
+            if v is None:
+                continue
+            ref = feats.get(name, {})
+            s_ = spec.get(name.split("/")[0], {})
+            # target: drawing nominal (file, then training flag), else masters' average
+            target = s_.get("nominal", ref.get("nominal", ref.get("median")))
+            tol = s_.get("tol", ref.get("tol"))
+            if target is None or (tol is None and "sigma" not in ref):
+                continue            # listed in the file but neither measured by the
+                                    # masters nor given a tolerance: nothing to judge by
+            dev = v - target
+            sigma = max(ref.get("sigma", 0.0), abs(target) * 1e-4, 1e-9)
+            z = abs(dev) / sigma
+
+            # How far through the allowance this dimension sits. With a drawing
+            # tolerance the allowance IS the tolerance; without one it is the
+            # masters' own spread times the sensitivity.
+            limit = abs(dev) / tol if tol is not None else z / max(sens, 1e-9)
+            # the verdict follows the same allowance the table shows
+            worst = max(worst, limit * sens)
+            out[name] = {
+                "value": float(v),
+                "master": float(target),
+                "physical": float(s_["nominal"]) if "nominal" in s_ else (float(ref["nominal"]) if "nominal" in ref else None),
+                "golden_master": float(ref["median"]) if "median" in ref else None,
+                "from_spec": "nominal" in s_ or "nominal" in ref,
+                "reference": ("drawing" if ("nominal" in s_ or "nominal" in ref)
+                              else "masters"),
+                "dev": float(dev),
+                "dev_pct": float(100 * dev / target) if target else None,
+                "sigma": float(z), "tol": tol,
+                "limit_pct": float(100 * limit),
+                "status": "out" if limit > 1.0 else "watch" if limit > 0.5 else "ok",
+            }
+        return {"unit": unit, "px_per_mm": px_per_mm, "features": out,
+                "worst_sigma": float(worst), "n_holes": m.get("n_holes"),
+                "rectified": bool(self.station),
+                "spec_file": (self.spec_path.name if self.spec_path is not None
+                              and self.spec_path.exists() else None),
+                "spec_problems": spec_problems}
+
+    def dimension_confidence(self, meas: dict | None) -> float | None:
+        """None when the check is report-only -- the measurements are still
+        returned and shown, they just do not get a vote in the verdict."""
+        if not meas or not meas["features"] or not self.dim_cal:
+            return None
+        if not self.dim_cal.get("enforce", False):
+            return None
+        lo, hi = self.dim_cal.get("conf_lo", 1.0), self.dim_cal.get("conf_hi", 5.0)
+        return _scale_confidence(meas["worst_sigma"], lo, hi)
 
     def confidence(self, score: float) -> float:
         """Map raw anomaly distance -> 0..1 confidence that the part is good."""
         lo, hi = self.cal["conf_lo"], self.cal["conf_hi"]
-        return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
+        return _scale_confidence(score, lo, hi) or 0.05
 
     @staticmethod
     def verdict(conf: float) -> str:
@@ -706,32 +880,133 @@ class Model:
             return "REVIEW"
         return "NOT OKAY"
 
+    def surface_regions(self, amap: np.ndarray, tf: dict | None, out_size: int,
+                        raw_size: tuple[int, int], sil: Image.Image | None = None,
+                        force: bool = False, max_regions: int = 4) -> list[dict]:
+        """Every separate anomalous patch of surface, each boxed tightly.
+
+        Replaces a single box round "the hottest 1% of cells", which grouped a
+        stain and an unrelated speck into one frame, padded that by 12%, and --
+        worst of all -- mapped the grid box's four corners back through the part's
+        rotation and took the axis-aligned box of the result, which inflates a box
+        on a part lying at 45 degrees by up to 40%.
+
+        Now: the 32x32 map is resampled to the normalised canvas so edges land
+        between cells; separate blobs stay separate boxes; each blob is cut at
+        half its own peak so the box follows the defect rather than the feature
+        extractor's blur around it; and the blob's own pixels are carried back to
+        the photo, so rotation cannot inflate anything.
+
+        `force` finds the strongest regions even when none crosses the reject
+        limit -- used when the surface check is what failed the part, so there is
+        still something to point at.
+        """
+        from scipy import ndimage
+
+        lo, hi = self.cal["conf_lo"], self.cal["conf_hi"]
+        S = out_size
+        up = np.asarray(Image.fromarray(amap.astype(np.float32), mode="F")
+                        .resize((S, S), Image.BILINEAR), dtype=np.float32)
+        if sil is not None:
+            # background and letterbox are painted flat grey and scored like any
+            # other patch; nothing out there can be a defect ON the part
+            inside = ndimage.binary_dilation(np.asarray(sil) > 127, iterations=4)
+            up = np.where(inside, up, min(lo, float(up.min())))
+        gmax = float(up.max())
+        if gmax > hi:
+            level = hi
+        elif force and gmax > lo:
+            level = lo + 0.6 * (gmax - lo)
+        else:
+            return []
+
+        cell = S / amap.shape[0]
+        lab, n = ndimage.label(up > level)
+        W, H = raw_size
+        out = []
+        for i in range(1, n + 1):
+            reg = lab == i
+            if reg.sum() < 0.5 * cell * cell:            # smaller than half a patch
+                continue
+            peak = float(up[reg].max())
+            if gmax <= hi and peak < lo + 0.8 * (gmax - lo):
+                continue                                  # a lesser echo of the real one
+            tight = reg & (up >= lo + 0.5 * (peak - lo))
+            ys, xs = np.nonzero(tight)
+            if len(xs) == 0:
+                continue
+            pts = np.column_stack([np.concatenate([xs, xs + 1]),
+                                   np.concatenate([ys, ys + 1])]).astype(float)
+            pts = norm_to_raw(pts, tf) if tf is not None else pts * [W / S, H / S]
+            box = _bbox(pts)
+            x0, y0 = max(box[0], 0.0), max(box[1], 0.0)
+            x1, y1 = min(box[0] + box[2], W), min(box[1] + box[3], H)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            out.append({"box": [x0, y0, x1 - x0, y1 - y0], "kind": "surface",
+                        "severity": float((peak - lo) / max(hi - lo, 1e-6)),
+                        "source": "surface"})
+        out.sort(key=lambda b: -b["severity"])
+        return out[:max_regions]
+
     def surface_box(self, amap: np.ndarray, tf: dict | None, out_size: int,
                     raw_size: tuple[int, int]) -> list[float] | None:
-        """Box round the hottest patch region, mapped onto the original photo."""
-        hot = amap >= max(np.percentile(amap, 99.0), amap.max() * 0.75)
-        ys, xs = np.nonzero(hot)
-        if len(xs) == 0:
-            return None
-        cell = out_size / amap.shape[0]
-        corners = np.array([[xs.min(), ys.min()], [xs.max() + 1, ys.min()],
-                            [xs.max() + 1, ys.max() + 1], [xs.min(), ys.max() + 1]],
-                           dtype=float) * cell
-        box = _bbox(norm_to_raw(corners, tf), pad=0.12)
-        if box is None:
-            return None
-        W, H = raw_size                       # keep it inside the photo
-        x = max(box[0], 0.0); y = max(box[1], 0.0)
-        return [x, y, min(box[2], W - x), min(box[3], H - y)]
+        """The single strongest surface region -- kept for callers wanting one box."""
+        r = self.surface_regions(amap, tf, out_size, raw_size, force=True, max_regions=1)
+        return r[0]["box"] if r else None
+
+    def edge_defects(self, img: Image.Image) -> list[dict]:
+        """Every cut, nick or missing notch on the outline, against the masters."""
+        if self.edge_refs is None or not self.edge_cal:
+            return []
+        from edges import find_edge_defects, outline      # avoids a cycle
+        o = outline(img)
+        return [] if o is None else find_edge_defects(o, self.edge_refs, self.edge_cal)
+
+    def locate(self, raw, amap, tf, out_size, sil, failed, verdict,
+               out_box, hole_box, max_boxes: int = 6) -> list[dict]:
+        """Every place on the part worth pointing at, most serious first.
+
+        Asks each check where it objects rather than drawing one box for whichever
+        check happened to be least happy. On the defective sponge photos that was
+        the difference between a box on the punched hole -- the hole check was
+        marginally the lowest -- and a box on the visible cut in the edge.
+        """
+        found = self.edge_defects(raw)
+        found += self.surface_regions(amap, tf, out_size, raw.size, sil,
+                                      force=(failed == "surface"))
+        if failed == "hole" and hole_box is not None:
+            found.append({"box": hole_box, "kind": "hole", "severity": 1.0,
+                          "source": "hole"})
+        if failed == "outline" and out_box is not None and not any(
+                b["source"] == "edge" for b in found):
+            # the coarse outline check objected but the fine one found nothing
+            # specific; its own worst stretch is still the best pointer there is
+            found.append({"box": out_box, "kind": "outline", "severity": 1.0,
+                          "source": "outline"})
+
+        # the check that failed the part leads, then everything by strength
+        found.sort(key=lambda b: (b["source"] != _SOURCE_OF.get(failed, ""),
+                                  -b["severity"]))
+        kept = []
+        for b in found:
+            if not any(_overlap(b["box"], k["box"]) > 0.6 for k in kept):
+                kept.append(b)
+        return kept[:max_boxes]
 
     def inspect(self, img: Image.Image, fx: FeatureExtractor):
         """`img` is the RAW photo. Texture scoring wants the part cut out and
         straightened; the outline check must see the original, since normalising
         redraws the very boundary it is trying to measure."""
-        raw = img
-        tf, out_size = None, 320
+        photo = img
+        corners = self.find_marker(photo)
+        # every check below works on the photo with the marker painted out: it is a
+        # dark, sharp-edged square, and the part is found as exactly that. Only the
+        # measurement goes back to the untouched photo, which needs the marker.
+        raw = img = self.clean_photo(photo, corners)
+        tf, out_size, sil = None, 320, None
         if self.normalize:
-            img, _, tf = _normalize(img, out_size, want_tf=True)
+            img, sil, tf = _normalize(img, out_size, want_tf=True)
         score, amap = self.score(img, fx)
         tex_conf = self.confidence(score)
 
@@ -742,18 +1017,20 @@ class Model:
         out_conf = self.outline_confidence(out_score)
         hole_sig, hole_ratio, hole_box = self.hole_score(raw)
         hole_conf = self.hole_confidence(hole_sig)
+        meas = self.measure(photo, corners, searched=True)
+        dim_conf = self.dimension_confidence(meas)
 
         # three independent ways to be wrong; a part has to clear all of them
         conf, failed = tex_conf, "surface"
         for c, name in ((out_conf, "outline"), (hole_conf, "hole")):
             if c is not None and c < conf:
                 conf, failed = c, name
+        verdict = self.verdict(conf)
 
-        # point at whichever check objected, in the original photo's pixels
-        boxes = {"surface": self.surface_box(amap, tf, out_size, raw.size),
-                 "outline": out_box, "hole": hole_box}
-        box = boxes[failed] if self.verdict(conf) != "OK" else None
-        box = _min_size(box, raw.size, frac=0.11)
+        boxes = self.locate(raw, amap, tf, out_size, sil, failed, verdict,
+                            out_box, hole_box) if verdict != "OK" else []
+        # legacy single box: the strongest, grown until legible on a thumbnail
+        box = _min_size(boxes[0]["box"], raw.size, frac=0.11) if boxes else None
 
         # Confidence saturates at 0.00 for anything past conf_hi, which tells an
         # operator a part is bad but not how bad, and reads as implausible next to
@@ -768,5 +1045,7 @@ class Model:
                 "outline_score": out_score, "outline_confidence": out_conf,
                 "outline_where": out_where, "hole_sigma": hole_sig,
                 "hole_ratio": hole_ratio, "hole_confidence": hole_conf,
-                "failed": failed, "defect_box": box, "raw_size": list(raw.size),
-                "verdict": self.verdict(conf), "anomaly_map": amap}
+                "dimension_confidence": dim_conf, "measurements": meas,
+                "failed": failed, "defect_box": box, "defect_boxes": boxes,
+                "raw_size": list(raw.size), "verdict": verdict, "anomaly_map": amap,
+                "clean_photo": raw}
