@@ -202,6 +202,8 @@ def measurements_for(r: dict, model: Model) -> dict | None:
             "key": name,
             "value": round(f["value"], 3),
             "master": round(f["master"], 3),
+            "physical": None if f.get("physical") is None else round(f["physical"], 3),
+            "golden_master": None if f.get("golden_master") is None else round(f["golden_master"], 3),
             "from_spec": f.get("from_spec", False),
             "reference": f.get("reference", "masters"),   # "drawing" or "masters"
             "dev": round(f["dev"], 3),

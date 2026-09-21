@@ -585,6 +585,25 @@ def _overlap(a, b) -> float:
     return inter / small if small > 0 else 0.0
 
 
+def _scale_confidence(score: float | None, lo: float, hi: float) -> float | None:
+    """Map raw deviation/anomaly score -> 0..1 confidence that the part is good.
+
+    Scores <= lo receive 1.00 (within normal good variation).
+    Scores between lo and hi scale linearly from 1.00 down to 0.50 (review threshold).
+    Scores beyond hi decay smoothly from 0.50 down towards 0.05 rather than dropping
+    hard to 0.00, giving a realistic non-zero confidence percentage.
+    """
+    if score is None:
+        return None
+    if score <= lo:
+        return 1.0
+    span = max(hi - lo, 1e-6)
+    if score <= hi:
+        return float(1.0 - 0.50 * ((score - lo) / span))
+    excess = (score - hi) / span
+    return float(max(0.05, 0.50 / (1.0 + excess)))
+
+
 class Model:
     """A trained reference bank for one part type, plus its calibration."""
 
@@ -675,7 +694,7 @@ class Model:
         if score is None or not self.shape_cal:
             return None
         lo, hi = self.shape_cal["conf_lo"], self.shape_cal["conf_hi"]
-        return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
+        return _scale_confidence(score, lo, hi)
 
     # ---- outline ----
     def outline_score(self, img: Image.Image):
@@ -700,7 +719,7 @@ class Model:
         if score is None or not self.contour_cal:
             return None
         lo, hi = self.contour_cal["conf_lo"], self.contour_cal["conf_hi"]
-        return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
+        return _scale_confidence(score, lo, hi)
 
     # ---- punched hole ----
     def hole_score(self, img: Image.Image):
@@ -724,9 +743,9 @@ class Model:
         if score is None or not self.hole_cal:
             return None
         if not np.isfinite(score):          # no hole found where one is expected
-            return 0.0
+            return 0.05
         lo, hi = self.hole_cal["conf_lo"], self.hole_cal["conf_hi"]
-        return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
+        return _scale_confidence(score, lo, hi)
 
     # ---- dimensions ----
     # ---- ArUco marker ----
@@ -818,7 +837,10 @@ class Model:
             # the verdict follows the same allowance the table shows
             worst = max(worst, limit * sens)
             out[name] = {
-                "value": float(v), "master": float(target),
+                "value": float(v),
+                "master": float(target),
+                "physical": float(s_["nominal"]) if "nominal" in s_ else (float(ref["nominal"]) if "nominal" in ref else None),
+                "golden_master": float(ref["median"]) if "median" in ref else None,
                 "from_spec": "nominal" in s_ or "nominal" in ref,
                 "reference": ("drawing" if ("nominal" in s_ or "nominal" in ref)
                               else "masters"),
@@ -843,13 +865,12 @@ class Model:
         if not self.dim_cal.get("enforce", False):
             return None
         lo, hi = self.dim_cal.get("conf_lo", 1.0), self.dim_cal.get("conf_hi", 5.0)
-        return float(np.clip(1.0 - (meas["worst_sigma"] - lo) / max(hi - lo, 1e-6),
-                             0.0, 1.0))
+        return _scale_confidence(meas["worst_sigma"], lo, hi)
 
     def confidence(self, score: float) -> float:
         """Map raw anomaly distance -> 0..1 confidence that the part is good."""
         lo, hi = self.cal["conf_lo"], self.cal["conf_hi"]
-        return float(np.clip(1.0 - (score - lo) / max(hi - lo, 1e-6), 0.0, 1.0))
+        return _scale_confidence(score, lo, hi) or 0.05
 
     @staticmethod
     def verdict(conf: float) -> str:
