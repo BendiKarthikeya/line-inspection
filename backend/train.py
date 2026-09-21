@@ -18,8 +18,9 @@ import numpy as np
 from PIL import Image
 
 from inspector import (VALID_EXT, FeatureExtractor, Model, Roi, contrast_map,
-                       image_score, load_image, part_descriptors, patch_distances,
-                       robust_z, score_against, signature, hole_metrics)
+                       image_score, load_image, normalize_part, part_descriptors,
+                       patch_distances, robust_z, score_against, signature,
+                       hole_metrics)
 
 MIN_TO_RUN, MIN_RECOMMENDED = 4, 20
 
@@ -67,6 +68,221 @@ def _recalibrate(model, folder: Path, fx, roi, args):
     print("  keep some good photos aside, or shoot more, to measure false alarms.")
 
 
+def _dimensions(paths, roi, args):
+    """Measure every master and learn the normal band for each dimension.
+
+    -> (dim_cal, station) or (None, None) if measurement is off or impossible.
+
+    The scale is fixed HERE, once, from the masters as a group -- and then never
+    recomputed. Scaling each part by its own length at inference would make every
+    part measure its nominal size by construction, and no size fault could ever
+    be detected again.
+    """
+    if args.no_measure:
+        return None, None
+    from measure import (FEATURES, measure_part, prepare, redatum, shape_ratios,
+                         station_from_calibration, station_from_known, to_mm)
+
+    if args.aruco_mm:
+        station = {"aruco": {"size_mm": args.aruco_mm, "id": args.aruco_id,
+                             "dict": args.aruco_dict},
+                   "source": f"ArUco {args.aruco_dict} id {args.aruco_id}, "
+                             f"{args.aruco_mm:g} mm, in every photo"}
+    else:
+        station = station_from_calibration(args.station) if args.station else None
+    rows, no_marker, tilts = [], [], []
+    for path in paths:
+        img = load_image(path, roi)
+        if args.aruco_mm:
+            from aruco import detect, corner_angle_error
+            q = detect(img, args.aruco_id, args.aruco_dict)
+            if q is None:
+                # a master without a visible marker has no mm scale; leaving it out
+                # is safer than guessing one
+                no_marker.append(path.name)
+                continue
+            tilts.append(corner_angle_error(q))
+            view, ppmm = prepare(img, station, q)
+        else:
+            view, ppmm = prepare(img, station)
+        m = measure_part(view)
+        if m is not None:
+            rows.append((m, view.size[0], ppmm))
+    if args.aruco_mm:
+        print(f"\nMarker:      found in {len(paths) - len(no_marker)} of {len(paths)} masters"
+              + (f", camera tilt up to {max(tilts):.1f} deg" if tilts else ""))
+        for name in no_marker:
+            print(f"  no marker in {name} -- left out of the measurements")
+        if tilts and max(tilts) > 3:
+            print("  tilt over 3 deg: square the camera up to the table for best mm accuracy")
+    if len(rows) < MIN_TO_RUN:
+        print(f"Dimensions:  measured only {len(rows)} masters -- check disabled.")
+        return None, None
+
+    # scale from a typed reference dimension, if nothing better was given
+    if station is None and args.ref_mm:
+        px = float(np.median([m[args.ref_feature] for m, _, _ in rows]))
+        w = int(np.median([w for _, w, _ in rows]))
+        station = station_from_known(args.ref_feature, args.ref_mm, px, w, len(rows))
+        rows = [(m, w, w / station["mm_per_frame_width"]) for m, w, _ in rows]
+
+    # Settle the datum first, then re-measure against it. The first pass has to
+    # guess (longest edge), and on a part with two comparable straight edges that
+    # guess lands 90 degrees out on a few masters -- folding those into the band
+    # would widen it enough to wave a genuinely wrong-sized part through.
+    offs = [m["datum_offset"] for m, _, _ in rows if "datum_offset" in m]
+    datum_offset = float(np.median(offs)) if len(offs) >= MIN_TO_RUN else None
+    if datum_offset is not None:
+        for m, _, _ in rows:
+            redatum(m, datum_offset)
+
+    unit = "mm" if rows[0][2] else "ratio"
+    per = [to_mm(m, ppmm) if unit == "mm" else shape_ratios(m) for m, _, ppmm in rows]
+
+    def parse(pairs):
+        out = {}
+        for spec in pairs or []:
+            k, _, v = spec.partition("=")
+            out[k.strip()] = float(v)
+        return out
+
+    tol, nominal = parse(args.tol), parse(args.nominal)
+
+    feats, dropped, unmatched = {}, [], set()
+    for name in per[0]:
+        v = np.array([p[name] for p in per if name in p], dtype=float)
+        if len(v) < MIN_TO_RUN or not np.isfinite(v).all():
+            continue
+        med = float(np.median(v))
+        q1, q3 = np.percentile(v, [25, 75])
+        # IQR-based, like the hole band: robust to one contaminated master, and
+        # unlike MAD it does not inflate on a small evenly-spread sample
+        sigma = max(float((q3 - q1) / 1.349), abs(med) * 0.002)
+
+        # A feature whose own normal spread is this wide is not measuring the
+        # part, it is measuring noise: at 4 sigma it would take an ~80% change to
+        # flag, which is not a measurement. The Airbag is the case in point -- it
+        # has no punched hole, so its "hole" figures come off printed artwork and
+        # land at 25% and 159%. Carrying those would only pad the operator's table
+        # with numbers that mean nothing.
+        rel = abs(sigma / med) if med else float("inf")
+        if rel > 0.20:
+            dropped.append((name, rel))
+            continue
+
+        feats[name] = {"median": med, "sigma": sigma, "n": int(len(v))}
+        # Match the bare feature name too. Without a scale the keys carry a
+        # "/sqrtA" suffix, so a perfectly reasonable --tol hole_d=0.4 would match
+        # nothing at all and be silently ignored -- the worst way for a tolerance
+        # to fail, since the table then shows a band the operator never set.
+        base = name.split("/")[0]
+        for src, key in ((tol, "tol"), (nominal, "nominal")):
+            if name in src:
+                feats[name][key] = src[name]
+            elif base in src:
+                if unit == "mm":
+                    feats[name][key] = src[base]
+                else:
+                    unmatched.add(base)
+
+    # How many of the masters would this band reject? They are all good parts, so
+    # any of them failing is the band calling a good part the wrong size. Widening
+    # it to make that go away would just blind the check -- the honest reading is
+    # that the photos disagree about the part's size more than a real defect
+    # would, which is a capture problem and cannot be fixed here. So measure it,
+    # say so, and report dimensions without letting them condemn a part until the
+    # master set can actually support that.
+    worst = []
+    for p in per:
+        z = [abs(p[n] - r["median"]) / r["sigma"] for n, r in feats.items() if n in p]
+        worst.append(max(z) if z else 0.0)
+    reject = float(np.mean(np.array(worst) > args.sensitivity))
+    enforce = bool(args.enforce_dimensions or reject <= 0.10)
+
+    dim_cal = {"unit": unit, "features": feats, "datum_offset": datum_offset,
+               "conf_lo": 1.0, "conf_hi": 1.0 + args.sensitivity,
+               "sensitivity": args.sensitivity, "enforce": enforce,
+               "master_reject": reject,
+               "scale_source": station["source"] if station else None}
+
+    print(f"\nDimensions:  {len(rows)} masters measured"
+          f"{'' if station else ' (NO SCALE -- shape only, sizes are relative)'}")
+    if station:
+        print(f"  scale: {station['source']}")
+    print(f"  {'feature':18s} {'median':>12} {'sigma':>9} {'+/-':>8} {'tol':>8}")
+    for name, r in feats.items():
+        # circularity and roundness are ratios; tagging them "mm" would be a lie
+        kind = FEATURES.get(name.split("/")[0], ("none",))[0]
+        u = "" if unit != "mm" else {"len": " mm", "area": " mm2"}.get(kind, "")
+        t = f"{r['tol']:8.3f}" if "tol" in r else f"{'learned':>8}"
+        print(f"  {name:18s} {r['median']:9.3f}{u:<3} "
+              f"{r['sigma']:9.4f} {100 * r['sigma'] / max(abs(r['median']), 1e-9):7.1f}% {t}")
+    for name, rel in dropped:
+        print(f"  {name:18s} dropped -- varies {rel:.0%} across the masters, "
+              f"too noisy to measure")
+    for base in sorted(unmatched):
+        print(f"  --tol {base} IGNORED: this model has no scale, so its dimensions "
+              f"are\n      ratios, not millimetres. Calibrate with --station or "
+              f"--ref-mm first.")
+    known = {n.split("/")[0] for n in feats} | set(feats)
+    for base in sorted((set(tol) | set(nominal)) - known - unmatched):
+        print(f"  --tol/--nominal {base} IGNORED: no such measured feature.")
+
+    # A supplied nominal is also a check on the masters. If every feature sits off
+    # by the same percentage the scale is wrong and the parts are fine; if one
+    # feature is off on its own, the parts really are drifting and the "golden"
+    # masters are not golden. Nothing else can tell those two apart.
+    from specs import load as load_spec, path_for
+    spec_file = path_for(args.part)
+    file_spec, spec_problems = load_spec(spec_file)
+    if file_spec and unit != "mm":
+        print(f"\n  {spec_file.name} ignored: drawing values are mm, and this model "
+              "measures proportions.\n  Train with --aruco-mm to use it.")
+        file_spec = {}
+    for msg in spec_problems:
+        print(f"  spec problem: {msg}")
+    # drawing target per dimension: the spec file wins over --nominal
+    drawing = {n: r["nominal"] for n, r in feats.items() if "nominal" in r}
+    drawing.update({n: v["nominal"] for n, v in file_spec.items()
+                    if "nominal" in v and n in feats})
+    if file_spec:
+        missing = [n for n in ("datum_h", "datum_w", "hole_d") if n in feats and n not in file_spec]
+        print(f"\n  {spec_file.name}: applied at inspection for {', '.join(file_spec) or 'nothing'}"
+              + (f"; {', '.join(missing)} use the masters' average" if missing else ""))
+    elif unit == "mm":
+        print(f"\n  No {spec_file.name}: every dimension uses the masters' average. "
+              f"Add specs/{args.part}.json\n  with drawing values when QA has them "
+              "-- no retraining needed.")
+    if drawing:
+        print("\n  masters vs drawing:")
+        offs = []
+        for n, nominal in drawing.items():
+            med = feats[n]["median"]
+            off = 100 * (med - nominal) / nominal
+            offs.append(off)
+            print(f"    {n:18s} masters {med:9.3f}  drawing {nominal:9.3f}"
+                  f"  {off:+6.1f}%")
+        if len(offs) > 1 and max(offs) - min(offs) < 1.0 and abs(np.mean(offs)) > 1.0:
+            print(f"    All off by about {np.mean(offs):+.1f}% together -- that is a "
+                  f"SCALE error, not\n    a part problem. Re-check the calibration "
+                  f"before touching the process.")
+    if unit == "ratio":
+        print("  Pass --station (from calibrate.py) or --ref-mm to measure in "
+              "millimetres.")
+    if enforce:
+        print(f"  Dimension check ENFORCED ({reject:.0%} of masters would flag).")
+    else:
+        print(f"\n  Dimension check is REPORT-ONLY: {reject:.0%} of the master photos\n"
+              "  fall outside their own band, so enforcing it would fail good parts.\n"
+              "  Measurements are still shown on every scan; they just cannot\n"
+              "  condemn a part yet. The cause is capture, not code -- the photos\n"
+              "  disagree about the part's size. Fix the camera (fixed height,\n"
+              "  square to the table, part fully in frame), reshoot the masters,\n"
+              "  and retrain; this switches itself back on. --enforce-dimensions\n"
+              "  overrides, at the cost of failing good parts.")
+    return dim_cal, station
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--part", required=True, help="part id, e.g. seat-cover")
@@ -105,6 +321,38 @@ def main():
     ap.add_argument("--normalize", action="store_true",
                     help="cut the part out of the background, straighten and rescale it "
                          "(use for handheld shots; unnecessary with a fixed camera)")
+    ap.add_argument("--aruco-mm", type=float, default=None,
+                    help="measure in mm from an ArUco marker in every photo: the printed "
+                         "size of its outer black square, measured with a ruler, e.g. "
+                         "40.0. Works even if the camera moves. Takes priority over "
+                         "--station and --ref-mm")
+    ap.add_argument("--aruco-id", type=int, default=0, help="marker ID to look for")
+    ap.add_argument("--aruco-dict", default="DICT_4X4_50", help="ArUco dictionary")
+    ap.add_argument("--station", default=None,
+                    help="camera calibration JSON from calibrate.py. Gives every "
+                         "measurement in real millimetres and squares up a tilted "
+                         "view. One per LINE, shared by every part that line runs")
+    ap.add_argument("--ref-mm", type=float, default=None,
+                    help="scale without a calibration photo: the true size, in mm, "
+                         "of --ref-feature on a master part. Fixes scale but NOT "
+                         "camera tilt")
+    ap.add_argument("--ref-feature", default="feret_max",
+                    help="which dimension --ref-mm refers to (default: the part's "
+                         "longest width across)")
+    ap.add_argument("--tol", action="append", default=None, metavar="FEATURE=MM",
+                    help="drawing tolerance, e.g. --tol feret_max=1.5. Repeatable. "
+                         "Anything not given is judged against the masters' own spread")
+    ap.add_argument("--nominal", action="append", default=None, metavar="FEATURE=MM",
+                    help="the drawing's target size, e.g. --nominal hole_d=15.0. "
+                         "Repeatable. Overrides the masters' average as the value to "
+                         "measure against -- use it when QA gives you real numbers, so "
+                         "a batch of slightly undersize masters stops being 'correct'")
+    ap.add_argument("--no-measure", action="store_true",
+                    help="skip dimensional measurement entirely")
+    ap.add_argument("--enforce-dimensions", action="store_true",
+                    help="let the dimension check fail parts even when the masters "
+                         "themselves do not fit its band. Normally it turns itself "
+                         "off in that case and only reports")
     ap.add_argument("--sensitivity", type=float, default=4.0,
                     help="lower = stricter. 4.0 means ~95%% of normal variation passes as OK")
     ap.add_argument("--bank-size", type=int, default=8000,
@@ -132,16 +380,27 @@ def main():
                     for a in (0, 90, 180, 270)]
         return out
 
+    def clean(path):
+        """The photo as the checks must see it: with the marker painted out, exactly
+        as inspect() does at run time. Train on one and inspect on the other and the
+        surface bank would learn a marker-shaped patch as normal."""
+        im = load_image(path, roi)
+        if args.aruco_mm:
+            from aruco import detect, paint_out_in_photo
+            im = paint_out_in_photo(im, detect(im, args.aruco_id, args.aruco_dict))
+        return im
+
     per_image, sils, sigs, holes = [], [], [], []
     for n, path in enumerate(paths):
-        im = load_image(path, roi, args.normalize)
+        base = clean(path)
+        im = normalize_part(base) if args.normalize else base
         per_image.append(fx(variants(im)))          # (K, P, D)
         if args.normalize and args.shape_check:
-            sils.append(part_descriptors(load_image(path, roi)))
+            sils.append(part_descriptors(base))
         if not args.no_outline:
-            sigs.append(signature(load_image(path, roi), whiten=not args.square_on))
+            sigs.append(signature(base, whiten=not args.square_on))
         if not args.no_hole:
-            holes.append(hole_metrics(load_image(path, roi)))
+            holes.append(hole_metrics(base))
         print(f"  embedded {n + 1}/{len(paths)}", end="\r")
     n_var = per_image[0].shape[0]
     feats = np.stack(per_image)                     # (N, K, P, D)
@@ -212,6 +471,30 @@ def main():
     elif not args.no_hole:
         print(f"Hole:        found in only {len(hr)} parts -- hole check disabled.")
 
+    # ---- dimensional calibration ---------------------------------------
+    dim_cal, station = _dimensions(paths, roi, args)
+
+    # ---- edge localisation (where exactly a cut is) ---------------------
+    edge_refs, edge_cal = None, None
+    if not args.no_outline:
+        from edges import build_refs, outline
+        t1 = time.time()
+        edge_refs, edge_cal = build_refs([outline(clean(p)) for p in paths])
+        if edge_cal:
+            print(f"Edge boxes:  {edge_cal['n']} master outlines at full resolution; "
+                  f"normal roughness {edge_cal['base_p99']:.4f}, flags past "
+                  f"{edge_cal['thr']:.4f} of part size ({time.time() - t1:.0f}s)")
+            loose = [i for i, v in enumerate(edge_cal["per_master_p99"])
+                     if v > 3 * edge_cal["base_p99"]]
+            if loose:
+                print(f"  {len(loose)} master(s) sit well off the others -- usually a "
+                      "tilted shot. Harmless here (a point must differ from EVERY\n"
+                      "  master to flag), but reshooting them square-on tightens the "
+                      "boxes.")
+        else:
+            print("Edge boxes:  fewer than 4 masters fully inside the frame -- "
+                  "cuts will not be pinpointed.")
+
     # ---- legacy descriptor check (opt-in) ------------------------------
     shapes, shape_cal = None, None
     good_sils = [x for x in sils if x is not None]
@@ -238,6 +521,8 @@ def main():
                   grid=fx.grid, normalize=args.normalize,
                   contrast=args.contrast, shapes=shapes, shape_cal=shape_cal,
                   contours=contours, contour_cal=contour_cal, hole_cal=hole_cal,
+                  dim_cal=dim_cal, station=station,
+                  edge_refs=edge_refs, edge_cal=edge_cal,
                   meta={"part": args.part, "n_master": n_img, "augment": args.augment,
                         "normalize": args.normalize, "contrast": args.contrast,
                         "trained": time.strftime("%Y-%m-%d %H:%M"),
