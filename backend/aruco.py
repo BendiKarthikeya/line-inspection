@@ -26,7 +26,7 @@ from PIL import Image
 
 DICTIONARY = "DICT_4X4_50"
 MARKER_ID = 0
-MARKER_MM = 40.0
+MARKER_MM = 39.0
 
 # A marker smaller than this in the photo has corners too coarse to scale from.
 MIN_SIDE_PX = 60
