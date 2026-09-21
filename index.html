@@ -2823,38 +2823,15 @@ function renderVerdict(r){
   document.getElementById('verdictConf').textContent = r.confidence.toFixed(2);
   document.getElementById('verdictBar').style.width = (r.confidence * 100) + '%';
   document.getElementById('verdictWhy').textContent = r.reason;
-  /* Confidence is clipped at both ends, and its lower anchor is the MEDIAN of the
-     good calibration parts -- so half of all good parts read exactly 1.00 and any
-     clear defect reads exactly 0.00. That is correct, but it means the headline
-     number is mostly 1.00 or 0.00 in normal use and cannot separate a marginal part
-     from a comfortable one. Severity is the same measurement before clipping, so it
-     keeps moving across the whole range; show it on every scan, pass or fail. */
-  const sev = document.getElementById('verdictSeverity');
-  if(r.severity === undefined){
-    sev.style.display = 'none';
-  }else{
-    sev.style.display = 'block';
-    // a part better than the median good one scores below zero; floor it, since
-    // "-43% of the limit" reads as a fault rather than as a very clean part
-    const pct = Math.max(0, Math.round(r.severity * 100));
-    sev.innerHTML = r.verdict === 'OK'
-      ? `Worst region is at <b>${pct}%</b> of the reject limit`
-        + (r.affected_pct > 0 ? `; <b>${r.affected_pct.toFixed(1)}%</b> of the part is past it` : '')
-        + `. <span style="color:var(--sub)">Below 100% is a pass. Confidence pins at 1.00 `
-        + `for any part at or better than a typical good one, so watch this number instead `
-        + `to see drift coming.</span>`
-      : `Worst region is at <b>${pct}%</b> of the reject limit — <b>${r.severity.toFixed(2)}×</b> `
-        + `across the normal band; <b>${r.affected_pct.toFixed(1)}%</b> of the part is past it. `
-        + `<span style="color:var(--sub)">Confidence is how sure the model is that the whole `
-        + `part is good, not how much of it looks good — one bad region is enough, so it `
-        + `bottoms out at 0.00 well before the whole part is bad.</span>`;
-  }
+  renderDims(r.measurements);
   const outline = r.outline_confidence === null || r.outline_confidence === undefined
     ? 'n/a' : r.outline_confidence.toFixed(2);
   document.getElementById('verdictFacts').innerHTML =
     `<span>part <b>${r.part}</b></span>` +
     `<span>surface <b>${(r.texture_confidence ?? 0).toFixed(2)}</b></span>` +
     `<span>outline <b>${outline}</b></span>` +
+    (r.dimension_confidence !== null && r.dimension_confidence !== undefined
+      ? `<span>dimension <b>${r.dimension_confidence.toFixed(2)}</b></span>` : '') +
     (r.failed ? `<span>failed on <b>${r.failed}</b></span>` : '') +
     `<span>latency <b>${r.latency_ms} ms</b></span>` +
     `<span>file <b>${r.filename}</b></span>`;
