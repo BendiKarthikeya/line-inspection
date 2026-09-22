@@ -2827,16 +2827,12 @@ function dimsTableHTML(m){
     const [cls, label] = STATUS[x.status] || STATUS.ok;
     const dev = (x.dev >= 0 ? '+' : '') + x.dev.toFixed(3)
       + (x.dev_pct === null ? '' : ` (${x.dev_pct >= 0 ? '+' : ''}${x.dev_pct.toFixed(1)}%)`);
-    const physStr = (x.physical !== null && x.physical !== undefined)
-      ? x.physical.toFixed(3)
-      : (x.from_spec && x.reference === 'drawing' ? x.master.toFixed(3) : '—');
     const goldStr = (x.golden_master !== null && x.golden_master !== undefined)
       ? x.golden_master.toFixed(3)
       : (x.reference === 'masters' ? x.master.toFixed(3) : '—');
     return `<tr>
       <td>${x.name}${x.unit && x.unit !== main ? ` <span class="dim-ok">(${x.unit})</span>` : ''}</td>
       <td class="n">${x.value.toFixed(3)}</td>
-      <td class="n">${physStr}</td>
       <td class="n">${goldStr}</td>
       <td class="n ${x.status === 'out' ? 'dev-out' : ''}">${dev}</td>
       <td class="${cls}">${label(x)}</td>
@@ -2846,7 +2842,6 @@ function dimsTableHTML(m){
     <thead><tr>
       <th>Dimension</th>
       <th class="n">Measured (${main})</th>
-      <th class="n">Physical (${main})</th>
       <th class="n">Golden Master (${main})</th>
       <th class="n">Deviation</th>
       <th>Status</th>
