@@ -401,18 +401,15 @@ function dimsHTML(rows){
     <thead><tr>
       <th>Dimension</th>
       <th class="n">Measured (${main})</th>
-      <th class="n">Physical (${main})</th>
       <th class="n">Golden Master (${main})</th>
       <th class="n">Deviation</th>
       <th>Status</th>
     </tr></thead>
     <tbody>${rows.map(m => {
-      const physStr = (m.physical !== null && m.physical !== undefined) ? m.physical.toFixed(3) : (m.master ? m.master.toFixed(3) : '—');
       const goldStr = (m.golden_master !== null && m.golden_master !== undefined) ? m.golden_master.toFixed(3) : (m.master ? m.master.toFixed(3) : '—');
       return `<tr>
         <td>${m.name}${m.unit !== main ? ` <span class="unit">(${m.unit})</span>` : ''}</td>
         <td class="n">${m.value.toFixed(3)}</td>
-        <td class="n">${physStr}</td>
         <td class="n">${goldStr}</td>
         <td class="n ${m.status === 'out' ? 'd-out' : ''}">${sign(m.dev)}${m.dev.toFixed(3)} (${sign(m.dev_pct)}${m.dev_pct.toFixed(1)}%)</td>
         <td class="${cls[m.status]}">${word[m.status]}</td>
