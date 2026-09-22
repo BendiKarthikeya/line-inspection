@@ -170,7 +170,8 @@ async def inspect(part: str = Form(...), file: UploadFile = File(...)):
     }
 
 
-LABELS = {"feret_max": "Max width across", "feret_min": "Min width across",
+LABELS = {"vcut_dist": "V-Cut Distance",
+          "feret_max": "Max width across", "feret_min": "Min width across",
           "datum_h": "Height (from datum edge)", "datum_w": "Width (along datum edge)",
           "perimeter": "Outline length", "area": "Area",
           "hole_d": "Hole diameter", "hole_roundness": "Hole roundness",
@@ -189,8 +190,11 @@ def measurements_for(r: dict, model: Model) -> dict | None:
         return None
     unit = "mm" if m["unit"] == "mm" else "rel"
     rows = []
+    has_vcut = any(name.startswith("vcut_dist") for name in m["features"])
     for name, f in m["features"].items():
         base = name.split("/")[0]
+        if has_vcut and base in ("datum_h", "datum_w"):
+            continue
         kind = FEATURES.get(base, ("none",))[0]
         rows.append({
             "name": LABELS.get(base, base),

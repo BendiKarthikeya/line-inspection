@@ -44,6 +44,7 @@ RES = 1536          # working resolution for the boundary; 256 is far too coarse
 # Everything measured, with how each is reported. "len" scales linearly with the
 # camera distance, "area" as its square, "none" is already dimensionless.
 FEATURES = {
+    "vcut_dist":     ("len",  "distance between V-cuts"),
     "feret_max":     ("len",  "max width across the part"),
     "feret_min":     ("len",  "narrowest width across the part"),
     "perimeter":     ("len",  "outline length"),
@@ -240,6 +241,33 @@ def measure_part(img: Image.Image, learned_offset: float | None = None) -> dict 
         m["hole_roundness"] = holes[0]["roundness"]
         m["hole_offset"] = float(np.hypot(*(holes[0]["centre"] - centroid)))
         m["hole_area_ratio"] = holes[0]["area"] / area
+
+    # ---- v-cut notches: distance between manufactured notches ----
+    span = max(int(len(outline) * 0.012), 12)
+    N = len(outline)
+    inward = []
+    for i in range(N):
+        p_prev = outline[(i - span) % N]
+        p_next = outline[(i + span) % N]
+        p_curr = outline[i]
+        chord = p_next - p_prev
+        cross = (chord[0]*(p_curr[1]-p_prev[1]) - chord[1]*(p_curr[0]-p_prev[0])) / (np.linalg.norm(chord) + 1e-6)
+        inward.append(cross)
+    inward = np.array(inward)
+
+    from scipy.signal import find_peaks
+    peaks, _ = find_peaks(inward, height=0.005 * np.sqrt(area), distance=max(int(len(outline) * 0.015), 15))
+    if len(peaks) >= 2:
+        pts = outline[peaks]
+        max_v_dist = 0.0
+        for i in range(len(pts)):
+            for j in range(i + 1, len(pts)):
+                d = float(np.linalg.norm(pts[i] - pts[j]))
+                if d > max_v_dist:
+                    max_v_dist = d
+        if max_v_dist > 0.1 * np.sqrt(area):
+            m["vcut_dist"] = max_v_dist
+            m["n_vcuts"] = len(peaks)
 
     m["outline"] = outline
     m["centroid"] = centroid

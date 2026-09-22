@@ -1,15 +1,11 @@
 {
   "unit": "mm",
   "hole_d": {
-    "nominal": 20.0,
+    "nominal": 18.6,
     "tol": 1.5
   },
-  "datum_w": {
-    "nominal": 220.0,
-    "tol": 15.0
-  },
-  "datum_h": {
-    "nominal": 140.0,
-    "tol": 20.0
+  "vcut_dist": {
+    "nominal": 182.5,
+    "tol": 5.0
   }
 }
