@@ -228,6 +228,7 @@
   .lb-box{position:absolute;transform:translate(-50%,-50%);border:2px solid rgb(255,0,0);
     box-sizing:border-box;pointer-events:none;}
   .lb-box.primary{border-width:3px;}
+  .lb-box.hole{border-radius:50%;}
   .lb-box.missing{border-style:dashed;}
   .lb-cap{color:#ddd;font-size:12.5px;cursor:default;}
   .lb-cap b{color:#fff;}
@@ -237,6 +238,7 @@
   .lb-close:hover{background:rgba(255,255,255,.2);}
   .qthumb img{height:48px;width:auto;max-width:72px;border:1px solid var(--line-strong);border-radius:3px;display:block;}
   .qbox{position:absolute;transform:translate(-50%,-50%);border:1.5px solid rgb(255,0,0);box-sizing:border-box;pointer-events:none;}
+  .qbox.hole{border-radius:50%;}
   .qbox.missing{border-style:dashed;}
   .q-chev{font-size:11px;transition:transform .15s;}
   .q-chev.on{transform:rotate(180deg);}
@@ -471,6 +473,7 @@
     transform:translate(-50%,-50%);
   }
   .shotwrap .box.primary{border-width:3px;}
+  .shotwrap .box.hole{border-radius:50%;}
   /* material that should be there and is not -- same red, dashed, so the two
      read apart without putting a caption over the part */
   .shotwrap .box.missing{border-style:dashed;}
@@ -1247,7 +1250,7 @@ function queueThumb(p, i){
   if(!p.image) return '<span class="thumb-dash">—</span>';
   const marks = (p.boxes || []).map(b => {
     const [x, y, w, h] = b.box;
-    return `<span class="qbox${b.kind === 'missing' ? ' missing' : ''}" style="left:${(x + w/2)*100}%;top:${(y + h/2)*100}%;`
+    return `<span class="qbox${b.kind === 'missing' ? ' missing' : ''}${b.kind === 'hole' ? ' hole' : ''}" style="left:${(x + w/2)*100}%;top:${(y + h/2)*100}%;`
          + `width:max(6px,${w*100}%);height:max(6px,${h*100}%)"></span>`;
   }).join('');
   return `<span class="qthumb" title="Click to view full screen"
@@ -1264,7 +1267,7 @@ function openPreview(i){
   document.getElementById('lbImg').src = p.image;
   document.getElementById('lbBoxes').innerHTML = (p.boxes || []).map((b, k) => {
     const [x, y, w, h] = b.box;
-    return `<span class="lb-box${b.kind === 'missing' ? ' missing' : ''}${k === 0 ? ' primary' : ''}"`
+    return `<span class="lb-box${b.kind === 'missing' ? ' missing' : ''}${b.kind === 'hole' ? ' hole' : ''}${k === 0 ? ' primary' : ''}"`
          + ` style="left:${(x + w/2)*100}%;top:${(y + h/2)*100}%;width:max(18px,${w*100}%);height:max(18px,${h*100}%)"></span>`;
   }).join('');
   document.getElementById('lbCap').innerHTML =
@@ -2789,7 +2792,7 @@ function showShot(which){
      appeared. The coordinates the backend reports stay the defect's true extent. */
   layer.innerHTML = list.map((d, i) => {
     const [x, y, w, h] = d.box;
-    const cls = 'box' + (d.kind === 'missing' ? ' missing' : '') + (i === 0 ? ' primary' : '');
+    const cls = 'box' + (d.kind === 'missing' ? ' missing' : '') + (d.kind === 'hole' ? ' hole' : '') + (i === 0 ? ' primary' : '');
     const tip = `${d.kind}${d.severity !== undefined ? ' · ' + d.severity.toFixed(1) + '× limit' : ''}`;
     return `<div class="${cls}" title="${tip}" style="left:${(x + w / 2) * 100}%;top:${(y + h / 2) * 100}%;`
          + `width:max(12px,${w * 100}%);height:max(12px,${h * 100}%)"></div>`;

@@ -146,6 +146,7 @@
   .v-canvas img{display:block;user-select:none;-webkit-user-drag:none;pointer-events:none;}
   .v-box{position:absolute;transform:translate(-50%,-50%);border:2px solid rgb(255,0,0);box-sizing:border-box;pointer-events:none;}
   .v-box.first{border-width:3px;}
+  .v-box.hole{border-radius:50%;}
   .v-box.missing{border-style:dashed;}
   .v-hint{text-align:center;color:#9a9a9a;font-size:11.5px;padding:8px 12px 14px;}
 
@@ -479,7 +480,7 @@ function openViewer(i){
   const img = document.getElementById('vImg');
   document.getElementById('vBoxes').innerHTML = (p.boxes || []).map((b, k) => {
     const [x, y, w, h] = b.box;
-    return `<span class="v-box${k === 0 ? ' first' : ''}${b.kind === 'missing' ? ' missing' : ''}" `
+    return `<span class="v-box${k === 0 ? ' first' : ''}${b.kind === 'missing' ? ' missing' : ''}${b.kind === 'hole' ? ' hole' : ''}" `
          + `style="left:${(x + w/2)*100}%;top:${(y + h/2)*100}%;width:max(14px,${w*100}%);height:max(14px,${h*100}%)"></span>`;
   }).join('');
   document.getElementById('vCap').innerHTML =
