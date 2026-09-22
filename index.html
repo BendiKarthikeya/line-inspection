@@ -2821,6 +2821,7 @@ function renderVerdict(r){
   document.getElementById('verdictConf').textContent = r.confidence.toFixed(2);
   document.getElementById('verdictBar').style.width = (r.confidence * 100) + '%';
   document.getElementById('verdictWhy').textContent = r.reason;
+  renderDims(r.measurements);
   /* Confidence is clipped at both ends, and its lower anchor is the MEDIAN of the
      good calibration parts -- so half of all good parts read exactly 1.00 and any
      clear defect reads exactly 0.00. That is correct, but it means the headline
@@ -2853,6 +2854,8 @@ function renderVerdict(r){
     `<span>part <b>${r.part}</b></span>` +
     `<span>surface <b>${(r.texture_confidence ?? 0).toFixed(2)}</b></span>` +
     `<span>outline <b>${outline}</b></span>` +
+    (r.dimension_confidence !== null && r.dimension_confidence !== undefined
+      ? `<span>dimension <b>${r.dimension_confidence.toFixed(2)}</b></span>` : '') +
     (r.failed ? `<span>failed on <b>${r.failed}</b></span>` : '') +
     `<span>latency <b>${r.latency_ms} ms</b></span>` +
     `<span>file <b>${r.filename}</b></span>`;
