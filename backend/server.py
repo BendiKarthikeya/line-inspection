@@ -154,6 +154,9 @@ async def inspect(part: str = Form(...), file: UploadFile = File(...)):
         "hole_ratio": (None if r["hole_ratio"] is None else round(r["hole_ratio"], 5)),
         "hole_sigma": (None if r["hole_sigma"] is None or not r["hole_sigma"] < 1e9
                        else round(r["hole_sigma"], 2)),
+        "dimension_confidence": (None if r.get("dimension_confidence") is None
+                                 else round(r["dimension_confidence"], 3)),
+        "measurements": measurements_for(r, model),
         "texture_confidence": round(r["texture_confidence"], 3),
         "severity": round(r["severity"], 2),
         "affected_pct": round(100 * r["affected_frac"], 2),
