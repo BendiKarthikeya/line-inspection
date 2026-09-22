@@ -31,6 +31,7 @@ SPECS_DIR = Path(__file__).resolve().parent.parent / "specs"
 
 # names a spec may use, and what they mean
 KNOWN = {
+    "vcut_dist": "distance between V-cuts",
     "datum_h": "height from the datum edge",
     "datum_w": "width along the datum edge",
     "hole_d": "hole diameter",
