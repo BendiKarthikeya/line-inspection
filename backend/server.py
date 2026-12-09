@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse
 from PIL import Image
 
 from inspector import FeatureExtractor, Model, load_image, normalize_part
-from measure import FEATURES
+from measure import FEATURES, MAX_VCUT_PTS
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 UI_FILE = Path(__file__).resolve().parent.parent / "index.html"
@@ -170,12 +170,17 @@ async def inspect(part: str = Form(...), file: UploadFile = File(...)):
     }
 
 
-LABELS = {"vcut_dist": "V-Cut Distance",
+LABELS = {"vcut_dist": "V-Cut Distance (longest pair)",
           "feret_max": "Max width across", "feret_min": "Min width across",
           "datum_h": "Height (from datum edge)", "datum_w": "Width (along datum edge)",
           "perimeter": "Outline length", "area": "Area",
           "hole_d": "Hole diameter", "hole_roundness": "Hole roundness",
           "hole_offset": "Hole centre offset", "circularity": "Outline circularity"}
+# V-cut pairs are numbered features, so their labels are generated rather than
+# typed out: V1..Vn run round the part in a fixed order set at training time.
+for _i in range(1, MAX_VCUT_PTS + 1):
+    for _j in range(_i + 1, MAX_VCUT_PTS + 1):
+        LABELS[f"vcut_v{_i}v{_j}"] = f"V-Cut V{_i}-V{_j}"
 
 
 def measurements_for(r: dict, model: Model) -> dict | None:
@@ -190,7 +195,7 @@ def measurements_for(r: dict, model: Model) -> dict | None:
         return None
     unit = "mm" if m["unit"] == "mm" else "rel"
     rows = []
-    has_vcut = any(name.startswith("vcut_dist") for name in m["features"])
+    has_vcut = any(name.startswith("vcut") for name in m["features"])
     for name, f in m["features"].items():
         base = name.split("/")[0]
         if has_vcut and base in ("datum_h", "datum_w"):

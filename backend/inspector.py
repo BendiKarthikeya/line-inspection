@@ -789,7 +789,8 @@ class Model:
                     "n_holes": None, "rectified": False,
                     "error": ("Marker not visible — keep the whole marker and its white "
                               "border in the photo" if self.marker else "No mm scale")}
-        m = measure_part(view, self.dim_cal.get("datum_offset"))
+        m = measure_part(view, self.dim_cal.get("datum_offset"),
+                         self.dim_cal.get("vcut_template"))
         if m is None:
             return None
 

@@ -56,6 +56,18 @@ FEATURES = {
     "hole_roundness": ("none", "hole circularity, 1.0 is a clean punch"),
     "hole_offset":   ("len",  "hole centre to part centroid"),
 }
+
+# Every V-cut pair is its own dimension: v1v2, v1v3, ... A single "distance
+# between V-cuts" cannot say WHICH pair moved, and on a part with more than two
+# cuts that is the whole question. Registered up to a fixed ceiling so the pair
+# names are ordinary features -- to_mm and shape_ratios walk FEATURES, and a key
+# invented at measure time would convert to millimetres nowhere.
+MAX_VCUT_PTS = 8
+VCUT_PAIRS = [(i, j) for i in range(1, MAX_VCUT_PTS + 1)
+              for j in range(i + 1, MAX_VCUT_PTS + 1)]
+for _i, _j in VCUT_PAIRS:
+    FEATURES[f"vcut_v{_i}v{_j}"] = ("len", f"V-cut {_i} to V-cut {_j}")
+
 LENGTHS = [k for k, (kind, _) in FEATURES.items() if kind == "len"]
 
 
@@ -162,6 +174,88 @@ def _reference_angle(outline: np.ndarray, centroid: np.ndarray) -> float:
     return float(np.degrees(np.arctan2(major[1], major[0])) % 180)
 
 
+def _major_direction(outline: np.ndarray, centroid: np.ndarray) -> np.ndarray:
+    """The principal axis with a head and a tail -- a full 360 degree frame.
+
+    _reference_angle is deliberately modulo 180, which is all a datum edge needs.
+    Numbering V-cuts needs more: under a 180 degree ambiguity V1 and the cut
+    opposite it swap between photos, and every pair distance is then an average
+    over two different pairs.
+
+    The head is the end the part's mass leans towards, from the sign of the third
+    moment along the axis. That is a property of the part's own asymmetry, so it
+    points the same way in every photo of a part that is not symmetric -- and on
+    one that IS symmetric no rule could do better, because the two ends are then
+    genuinely indistinguishable.
+    """
+    d = outline - centroid
+    evals, evecs = np.linalg.eigh(np.cov(d.T))
+    major = evecs[:, int(np.argmax(evals))]
+    return -major if np.mean((d @ major) ** 3) < 0 else major
+
+
+def concavities(outline: np.ndarray, centroid: np.ndarray, area: float,
+                floor: float = 0.003) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Every notch, step corner and dent on the outline -> (points, angles, heights).
+
+    Angles are degrees about the centroid in the part's own frame, so the same
+    physical feature lands on the same angle in every photo however the part was
+    laid down. Sorted by angle. `floor` is a height in units of sqrt(area), set
+    low on purpose: picking WHICH of these are the V-cuts is the caller's job.
+    """
+    span = max(int(len(outline) * 0.012), 12)
+    N = len(outline)
+    i = np.arange(N)
+    p_prev, p_next, p_curr = outline[(i - span) % N], outline[(i + span) % N], outline
+    chord = p_next - p_prev
+    cross = (chord[:, 0] * (p_curr[:, 1] - p_prev[:, 1])
+             - chord[:, 1] * (p_curr[:, 0] - p_prev[:, 0]))
+    inward = cross / (np.linalg.norm(chord, axis=1) + 1e-6)
+
+    from scipy.signal import find_peaks
+    s = np.sqrt(area)
+    peaks, props = find_peaks(inward, height=floor * s,
+                              distance=max(int(len(outline) * 0.015), 15))
+    if len(peaks) == 0:
+        return np.empty((0, 2)), np.empty(0), np.empty(0)
+
+    pts = outline[peaks]
+    major = _major_direction(outline, centroid)
+    a0 = np.arctan2(major[1], major[0])
+    d = pts - centroid
+    ang = np.degrees(np.arctan2(d[:, 1], d[:, 0]) - a0) % 360
+    order = np.argsort(ang)
+    return pts[order], ang[order], props["peak_heights"][order] / s
+
+
+def pick_vcuts(pts: np.ndarray, ang: np.ndarray, hgt: np.ndarray,
+               template: list[float] | None, window: float = 15.0) -> np.ndarray:
+    """Which concavities are the V-cuts -> their points, in template order.
+
+    With a template (the angles training measured on the masters) each cut is
+    matched to the nearest concavity within `window` degrees. That is the only
+    thing that numbers them reliably: on the sponge a dent on a curved edge is
+    both taller and sharper than two of the real cuts, so no threshold on height,
+    prominence or sharpness can tell them apart -- which concavities are cuts is
+    a fact about the drawing, not about the photo.
+
+    Without a template -- the bench CLI, and training's own first pass -- the
+    strongest few are used, which is enough to find the candidates but is not
+    stable enough to number them.
+    """
+    if len(pts) == 0:
+        return np.empty((0, 2))
+    if not template:
+        keep = np.sort(np.argsort(-hgt)[:MAX_VCUT_PTS])
+        return pts[keep]
+    out = []
+    for t in template:
+        off = np.abs((ang - t + 180) % 360 - 180)
+        i = int(np.argmin(off))
+        out.append(pts[i] if off[i] <= window else np.full(2, np.nan))
+    return np.array(out)
+
+
 def pick_datum(edges, ref_angle: float, learned_offset: float | None):
     """Choose which straight edge is the datum.
 
@@ -186,12 +280,19 @@ def pick_datum(edges, ref_angle: float, learned_offset: float | None):
 # --------------------------------------------------------------------------
 # measurement
 # --------------------------------------------------------------------------
-def measure_part(img: Image.Image, learned_offset: float | None = None) -> dict | None:
+def measure_part(img: Image.Image, learned_offset: float | None = None,
+                 vcut_template: list[float] | None = None) -> dict | None:
     """Measure one photo. All lengths in ORIGINAL PHOTO PIXELS.
 
     Converting to millimetres is the caller's job, using a scale that came from
     the capture -- see Scale. Nothing here may look at a calibration, or the
     measurement would define its own answer.
+
+    `vcut_template` is the list of V-cut angles training found on the masters.
+    It says which concavities are cuts and what each one is called; without it
+    the cuts are still found but cannot be numbered stably. Like the datum
+    offset it is a fact about the PART learned from the masters, not a scale --
+    it fixes no size, so it cannot make a part measure its own nominal.
     """
     seg = segment_part(img, RES, with_holes=True)
     if seg is None:
@@ -242,33 +343,30 @@ def measure_part(img: Image.Image, learned_offset: float | None = None) -> dict 
         m["hole_offset"] = float(np.hypot(*(holes[0]["centre"] - centroid)))
         m["hole_area_ratio"] = holes[0]["area"] / area
 
-    # ---- v-cut notches: distance between manufactured notches ----
-    span = max(int(len(outline) * 0.012), 12)
-    N = len(outline)
-    inward = []
-    for i in range(N):
-        p_prev = outline[(i - span) % N]
-        p_next = outline[(i + span) % N]
-        p_curr = outline[i]
-        chord = p_next - p_prev
-        cross = (chord[0]*(p_curr[1]-p_prev[1]) - chord[1]*(p_curr[0]-p_prev[0])) / (np.linalg.norm(chord) + 1e-6)
-        inward.append(cross)
-    inward = np.array(inward)
-
-    from scipy.signal import find_peaks
-    peaks, _ = find_peaks(inward, height=0.005 * np.sqrt(area), distance=max(int(len(outline) * 0.015), 15))
-    if len(peaks) >= 2:
-        pts = outline[peaks]
-        max_v_dist = 0.0
-        for i in range(len(pts)):
-            for j in range(i + 1, len(pts)):
-                d = float(np.linalg.norm(pts[i] - pts[j]))
-                if d > max_v_dist:
-                    max_v_dist = d
-        if max_v_dist > 0.1 * np.sqrt(area):
-            m["vcut_dist"] = max_v_dist
-            m["n_vcuts"] = len(peaks)
-
+    # ---- v-cut notches ----
+    # Every pair separately: a single "distance between the V-cuts" is the one
+    # number that cannot say which cut moved. The points are numbered by angle
+    # in the part's own frame, so v1v2 means the same two cuts in every photo.
+    cpts, cang, chgt = concavities(outline, centroid, area)
+    m["concavity_pts"] = cpts           # kept so training can settle the template
+    m["concavity_angles"] = cang        # and re-pick without measuring again
+    m["concavity_heights"] = chgt
+    vpts = pick_vcuts(cpts, cang, chgt, vcut_template)
+    m["vcut_pts"] = vpts
+    m["n_vcuts"] = int(np.isfinite(vpts).all(axis=1).sum()) if len(vpts) else 0
+    longest = 0.0
+    for i in range(len(vpts)):
+        for j in range(i + 1, len(vpts)):
+            if not (np.isfinite(vpts[i]).all() and np.isfinite(vpts[j]).all()):
+                continue            # a cut this photo could not find: report the
+                                    # pairs that ARE measurable, skip the rest
+            d = float(np.linalg.norm(vpts[i] - vpts[j]))
+            if i < MAX_VCUT_PTS and j < MAX_VCUT_PTS:
+                m[f"vcut_v{i + 1}v{j + 1}"] = d
+            longest = max(longest, d)
+    if longest > 0.1 * np.sqrt(area):
+        m["vcut_dist"] = longest        # kept for specs and callers that predate
+                                        # the per-pair figures
     m["outline"] = outline
     m["centroid"] = centroid
     m["ref_angle"] = _reference_angle(outline, centroid)
@@ -307,6 +405,74 @@ def redatum(m: dict, learned_offset: float | None) -> dict:
     if learned_offset is None or "outline" not in m:
         return m
     return _apply_datum(m, learned_offset)
+
+
+def concavity_clusters(ms: list[dict], min_frac: float = 0.8) -> list[dict]:
+    """The concavities the masters agree on -> [{angle, seen, height}, ...].
+
+    One photo cannot tell a manufactured cut from a nick in that one part; a
+    feature the whole master set shows at the same angle is in the design. Only
+    those become candidates, sorted by angle, and it is then the operator who
+    says which of them the drawing calls a V-cut -- the sponge has a dent on a
+    curved edge that is taller and sharper than two of its real cuts, so nothing
+    measurable here can make that call.
+    """
+    recs = []
+    for k, m in enumerate(ms):
+        for a, h in zip(m.get("concavity_angles", []), m.get("concavity_heights", [])):
+            recs.append((float(a), float(h), k))
+    if not recs:
+        return []
+    recs.sort()
+    groups, cur = [], [recs[0]]
+    for r in recs[1:]:
+        if r[0] - cur[-1][0] <= 8.0:          # same feature, photo to photo
+            cur.append(r)
+        else:
+            groups.append(cur)
+            cur = [r]
+    groups.append(cur)
+    # the loop is cut at 0/360; a feature sitting on the seam is one cluster
+    if len(groups) > 1 and (groups[0][0][0] + 360) - groups[-1][-1][0] <= 8.0:
+        groups[0] = groups[-1] + [(a - 360, h, k) for a, h, k in groups[0]]
+        groups.pop()
+    out = []
+    for g in groups:
+        seen = len({k for _, _, k in g})
+        if seen < max(2, int(round(min_frac * len(ms)))):
+            continue
+        out.append({"angle": float(np.median([a for a, _, _ in g]) % 360),
+                    "seen": seen,
+                    "height": float(np.median([h for _, h, _ in g]))})
+    return sorted(out, key=lambda d: d["angle"])
+
+
+def revcut(m: dict, template: list[float] | None) -> dict:
+    """Re-pick and re-measure the V-cuts on an already-measured part, in place.
+
+    The counterpart of redatum: training cannot know the template until it has
+    measured every master, and the first pass numbers the cuts by strength,
+    which is not stable. Replays the choice off the concavities already found.
+    """
+    for k in [k for k in m if k.startswith("vcut_")]:
+        del m[k]
+    pts = m.get("concavity_pts")
+    if pts is None or not len(pts):
+        return m
+    vpts = pick_vcuts(pts, m["concavity_angles"], m["concavity_heights"], template)
+    m["vcut_pts"] = vpts
+    m["n_vcuts"] = int(np.isfinite(vpts).all(axis=1).sum()) if len(vpts) else 0
+    longest = 0.0
+    for i in range(min(len(vpts), MAX_VCUT_PTS)):
+        for j in range(i + 1, min(len(vpts), MAX_VCUT_PTS)):
+            if not (np.isfinite(vpts[i]).all() and np.isfinite(vpts[j]).all()):
+                continue
+            d = float(np.linalg.norm(vpts[i] - vpts[j]))
+            m[f"vcut_v{i + 1}v{j + 1}"] = d
+            longest = max(longest, d)
+    if longest > 0:
+        m["vcut_dist"] = longest
+    return m
 
 
 def shape_ratios(m: dict) -> dict:

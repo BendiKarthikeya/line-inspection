@@ -31,7 +31,7 @@ SPECS_DIR = Path(__file__).resolve().parent.parent / "specs"
 
 # names a spec may use, and what they mean
 KNOWN = {
-    "vcut_dist": "distance between V-cuts",
+    "vcut_dist": "longest distance between V-cuts",
     "datum_h": "height from the datum edge",
     "datum_w": "width along the datum edge",
     "hole_d": "hole diameter",
@@ -41,6 +41,10 @@ KNOWN = {
     "perimeter": "outline length",
     "area": "part area (mm²)",
 }
+# vcut_v1v2, vcut_v1v3, ... one per pair of V-cuts, numbered as training listed them
+for _i in range(1, 9):
+    for _j in range(_i + 1, 9):
+        KNOWN[f"vcut_v{_i}v{_j}"] = f"V-cut {_i} to V-cut {_j}"
 
 _cache: dict[Path, tuple[int, dict, list[str]]] = {}
 
