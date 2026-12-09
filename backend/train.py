@@ -80,8 +80,9 @@ def _dimensions(paths, roi, args):
     """
     if args.no_measure:
         return None, None
-    from measure import (FEATURES, measure_part, prepare, redatum, shape_ratios,
-                         station_from_calibration, station_from_known, to_mm)
+    from measure import (FEATURES, MAX_VCUT_PTS, concavity_clusters, measure_part, prepare,
+                         redatum, revcut, shape_ratios, station_from_calibration,
+                         station_from_known, to_mm)
 
     if args.aruco_mm:
         station = {"aruco": {"size_mm": args.aruco_mm, "id": args.aruco_id,
@@ -135,6 +136,37 @@ def _dimensions(paths, roi, args):
     if datum_offset is not None:
         for m, _, _ in rows:
             redatum(m, datum_offset)
+
+    # Settle the V-cuts the same way, and for the same reason: which concavities
+    # are cuts, and what each is called, can only be decided once every master has
+    # been measured. The first pass numbered them by strength, which swaps two
+    # cuts between photos and averages two different pairs into one number.
+    cands = concavity_clusters([m for m, _, _ in rows])
+    vcut_template = None
+    if cands:
+        print(f"\nV-cuts:      {len(cands)} concavities the masters agree on")
+        for n, c in enumerate(cands, 1):
+            print(f"  [{n}] {c['angle']:6.1f} deg   depth {c['height']:.4f}"
+                  f"   seen in {c['seen']} of {len(rows)}")
+        pick = list(range(1, len(cands) + 1))
+        if args.vcuts:
+            pick = [int(v) for v in args.vcuts.replace(",", " ").split()]
+            bad = [v for v in pick if not 1 <= v <= len(cands)]
+            if bad:
+                raise SystemExit(f"--vcuts {bad} : only [1..{len(cands)}] were found")
+        if len(pick) > MAX_VCUT_PTS:
+            print(f"  keeping the first {MAX_VCUT_PTS} -- that is the ceiling")
+            pick = pick[:MAX_VCUT_PTS]
+        vcut_template = [cands[v - 1]["angle"] for v in pick]
+        print("  measuring " + ("all of them" if not args.vcuts
+                                else "[" + " ".join(str(v) for v in pick) + "]")
+              + f" -> V1..V{len(vcut_template)}, "
+              f"{len(vcut_template) * (len(vcut_template) - 1) // 2} pair distances")
+        if not args.vcuts and len(cands) > 2:
+            print("  not every concavity is a V-cut -- use --vcuts to pick the ones "
+                  "the drawing calls out")
+        for m, _, _ in rows:
+            revcut(m, vcut_template)
 
     unit = "mm" if rows[0][2] else "ratio"
     per = [to_mm(m, ppmm) if unit == "mm" else shape_ratios(m) for m, _, ppmm in rows]
@@ -200,6 +232,7 @@ def _dimensions(paths, roi, args):
     enforce = bool(args.enforce_dimensions or reject <= 0.10)
 
     dim_cal = {"unit": unit, "features": feats, "datum_offset": datum_offset,
+               "vcut_template": vcut_template,
                "conf_lo": 1.0, "conf_hi": 1.0 + args.sensitivity,
                "sensitivity": args.sensitivity, "enforce": enforce,
                "master_reject": reject,
@@ -349,6 +382,12 @@ def main():
                          "a batch of slightly undersize masters stops being 'correct'")
     ap.add_argument("--no-measure", action="store_true",
                     help="skip dimensional measurement entirely")
+    ap.add_argument("--vcuts", default=None, metavar="N,N,...",
+                    help="which of the concavities training lists are V-cuts, "
+                         "by their printed number (e.g. --vcuts 2,3,4,5). They "
+                         "become V1..Vn in the order given, and every pair "
+                         "distance between them is measured. Default: all of "
+                         "them, which will include any dent the masters share.")
     ap.add_argument("--enforce-dimensions", action="store_true",
                     help="let the dimension check fail parts even when the masters "
                          "themselves do not fit its band. Normally it turns itself "

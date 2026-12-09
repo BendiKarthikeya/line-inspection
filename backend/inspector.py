@@ -789,7 +789,8 @@ class Model:
                     "n_holes": None, "rectified": False,
                     "error": ("Marker not visible — keep the whole marker and its white "
                               "border in the photo" if self.marker else "No mm scale")}
-        m = measure_part(view, self.dim_cal.get("datum_offset"))
+        m = measure_part(view, self.dim_cal.get("datum_offset"),
+                         self.dim_cal.get("vcut_template"))
         if m is None:
             return None
 
@@ -964,7 +965,9 @@ class Model:
         return [] if o is None else find_edge_defects(o, self.edge_refs, self.edge_cal)
 
     def locate(self, raw, amap, tf, out_size, sil, failed, verdict,
-               out_box, hole_box, max_boxes: int = 6) -> list[dict]:
+               out_box, hole_box, hole_sig: float | None = None,
+               hole_conf: float | None = None, meas: dict | None = None,
+               max_boxes: int = 6) -> list[dict]:
         """Every place on the part worth pointing at, most serious first.
 
         Asks each check where it objects rather than drawing one box for whichever
@@ -975,9 +978,30 @@ class Model:
         found = self.edge_defects(raw)
         found += self.surface_regions(amap, tf, out_size, raw.size, sil,
                                       force=(failed == "surface"))
-        if failed == "hole" and hole_box is not None:
+
+        # Hole / circle check: include if anomalous by size, confidence, or measurements
+        hole_added = False
+        if self.hole_cal and hole_sig is not None:
+            lo, hi = self.hole_cal["conf_lo"], self.hole_cal["conf_hi"]
+            if hole_sig > lo or failed == "hole" or (hole_conf is not None and hole_conf < 0.8):
+                sev = float(max(1.0, (hole_sig - lo) / max(hi - lo, 1e-6))) if hole_sig > lo else 1.0
+                if hole_box is not None:
+                    found.append({"box": hole_box, "kind": "hole", "severity": sev,
+                                  "source": "hole"})
+                    hole_added = True
+        elif failed == "hole" and hole_box is not None:
             found.append({"box": hole_box, "kind": "hole", "severity": 1.0,
                           "source": "hole"})
+            hole_added = True
+
+        if not hole_added and hole_box is not None and meas:
+            hole_feats = [f for k, f in meas.get("features", {}).items()
+                          if "hole" in k and f.get("status") in ("out", "watch")]
+            if hole_feats:
+                worst_sev = max(f["limit_pct"] / 100.0 for f in hole_feats)
+                found.append({"box": hole_box, "kind": "hole",
+                              "severity": float(worst_sev), "source": "hole"})
+
         if failed == "outline" and out_box is not None and not any(
                 b["source"] == "edge" for b in found):
             # the coarse outline check objected but the fine one found nothing
@@ -985,13 +1009,30 @@ class Model:
             found.append({"box": out_box, "kind": "outline", "severity": 1.0,
                           "source": "outline"})
 
-        # the check that failed the part leads, then everything by strength
-        found.sort(key=lambda b: (b["source"] != _SOURCE_OF.get(failed, ""),
-                                  -b["severity"]))
+        # the check that failed the part leads, then each objecting source is represented
+        source_failed = "hole" if (failed == "dimension" and meas and any(
+            "hole" in k and f.get("status") == "out"
+            for k, f in meas.get("features", {}).items())) else failed
+        lead_source = _SOURCE_OF.get(source_failed, "")
+
+        found.sort(key=lambda b: -b["severity"])
         kept = []
+        # Ensure lead source and other objecting sources get at least one box represented
+        for src in [lead_source, "hole", "edge", "surface", "outline"]:
+            if not src:
+                continue
+            for b in found:
+                if b["source"] == src and not any(_overlap(b["box"], k["box"]) > 0.6 for k in kept):
+                    kept.append(b)
+                    break
+
+        # Fill remaining slots by overall defect severity
         for b in found:
+            if len(kept) >= max_boxes:
+                break
             if not any(_overlap(b["box"], k["box"]) > 0.6 for k in kept):
                 kept.append(b)
+
         return kept[:max_boxes]
 
     def inspect(self, img: Image.Image, fx: FeatureExtractor):
@@ -1028,7 +1069,8 @@ class Model:
         verdict = self.verdict(conf)
 
         boxes = self.locate(raw, amap, tf, out_size, sil, failed, verdict,
-                            out_box, hole_box) if verdict != "OK" else []
+                            out_box, hole_box, hole_sig, hole_conf,
+                            meas) if verdict != "OK" else []
         # legacy single box: the strongest, grown until legible on a thumbnail
         box = _min_size(boxes[0]["box"], raw.size, frac=0.11) if boxes else None
 
